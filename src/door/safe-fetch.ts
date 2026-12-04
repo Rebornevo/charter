@@ -117,22 +117,31 @@ export async function safeFetch(input: string | URL | Request, init: SafeFetchIn
   const url = parse(input instanceof Request ? input.url : String(input), deps.allowHttp ?? false);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const blocked = deps.blocked ?? blockedAddress;
+  // The timer and the caller's signal start before resolution: a hanging resolver must not bypass
+  // the timeout the caller asked for (timeoutMs covers "the whole call, body included").
+  const req = new Request(input, rest);
+  const timer = AbortSignal.timeout(timeoutMs);
+  const signal = AbortSignal.any([req.signal, timer]);
+  const why = (): unknown => (req.signal.aborted ? req.signal.reason : new SafeFetchError('timeout'));
+  if (signal.aborted) throw why();
   let addrs: string[];
   if (isIP(host)) addrs = [host];
   else {
     try {
-      addrs = await (deps.resolve ?? systemResolve)(host);
-    } catch {
+      addrs = await Promise.race([
+        (deps.resolve ?? systemResolve)(host),
+        new Promise<never>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(why()), { once: true });
+        }),
+      ]);
+    } catch (e) {
+      if (signal.aborted) throw why();
       throw new SafeFetchError('bad_url', 'does not resolve');
     }
   }
   if (addrs.length === 0 || addrs.some((a) => blocked(a))) throw new SafeFetchError('bad_url', 'resolves inward');
 
-  const req = new Request(input, rest);
   const body = req.body ? Buffer.from(await req.arrayBuffer()) : undefined;
-  const timer = AbortSignal.timeout(timeoutMs);
-  const signal = AbortSignal.any([req.signal, timer]);
-  const why = (): unknown => (req.signal.aborted ? req.signal.reason : new SafeFetchError('timeout'));
   const headers: Record<string, string> = {};
   req.headers.forEach((v, k) => void (headers[k] = v));
   delete headers.host;
