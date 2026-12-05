@@ -223,3 +223,27 @@ test('permissionHolder finds the allowance that ever stored a permission, by acc
   assert.equal(new AllowanceStore(file, () => 1).permissionHolder(ACCOUNT, '0x1'), a.allowanceId);
   assert.equal(permissionKey('0xAB', '0x0a'), permissionKey('0xab', '0xA'));
 });
+
+test('validatePermission rejects permissions where end <= start even when end is in the future', () => {
+  const opts = o();
+  const nowSec = Math.floor(opts.now / 1000);
+  const pBefore = perm();
+  pBefore.permission.start = nowSec + 300;
+  pBefore.permission.end = nowSec + 100;
+  const before = validatePermission(pBefore, opts);
+  assert.equal(before.ok, false);
+  if (!before.ok) assert.match(before.error, /end must be after start/);
+
+  const pEqual = perm();
+  pEqual.permission.start = nowSec + 300;
+  pEqual.permission.end = nowSec + 300;
+  const equal = validatePermission(pEqual, opts);
+  assert.equal(equal.ok, false);
+  if (!equal.ok) assert.match(equal.error, /end must be after start/);
+
+  const pValid = perm();
+  pValid.permission.start = nowSec + 300;
+  pValid.permission.end = nowSec + 301;
+  const valid = validatePermission(pValid, opts);
+  assert.equal(valid.ok, true);
+});
