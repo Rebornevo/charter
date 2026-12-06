@@ -43,7 +43,7 @@ client = MultiServerMCPClient({
         "transport": "stdio",
         "command": "npx",
         "args": ["-y", "charter-mcp@0.9"],
-        "env": dict(os.environ),   # forwards the spend caps below
+        "env": _server_env(),   # CHARTER_* caps + PATH/HOME and proxy/CA vars only
     }
 })
 tools = await client.get_tools()
@@ -76,7 +76,8 @@ The caps are enforced by `charter-mcp`, not by this example. It reads the
 price first and never signs for more than that price, signs only `exact`
 USDC payments on Base to the payee Charter's door names, and bounds the day
 with a spend book that survives restarts. The operator sets the caps in the
-environment; the example forwards its environment to the MCP server, so:
+environment; the example forwards only its `CHARTER_*` settings (plus
+`PATH`/`HOME` and the proxy/CA variables `npx` needs) to the MCP server, so:
 
 ```bash
 CHARTER_MAX_USDC_PER_HOUR=0.02 CHARTER_MAX_USDC_PER_DAY=0.50 \
