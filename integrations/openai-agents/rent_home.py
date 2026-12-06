@@ -325,17 +325,22 @@ class CharterScriptedModel(Model):
         public_key: str,
         *,
         poll_interval_seconds: float = 60.0,
+        poll_timeout_seconds: float = 600.0,
         max_lease_polls: int = 11,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         if poll_interval_seconds < 0:
             raise UsageError("poll interval cannot be negative")
+        if poll_timeout_seconds <= 0:
+            raise UsageError("poll timeout must be positive")
         if max_lease_polls < 1:
             raise UsageError("at least one lease poll is required")
         self.public_key = public_key
         self.poll_interval_seconds = poll_interval_seconds
+        self.poll_timeout_seconds = poll_timeout_seconds
         self.max_lease_polls = max_lease_polls
         self._sleep = sleep
+        self._waited_seconds = 0.0
         self._response_count = 0
         self._call_count = 0
 
@@ -466,7 +471,18 @@ class CharterScriptedModel(Model):
                     lease_id,
                 )
             if self.poll_interval_seconds > 0:
-                await self._sleep(self.poll_interval_seconds)
+                # Never wait past the timeout: the last sleep is shortened
+                # so the polls span the full timeout and no more.
+                remaining = self.poll_timeout_seconds - self._waited_seconds
+                if remaining <= 0:
+                    return self._error(
+                        "the lease did not publish a usable SSH address before "
+                        "the polling limit; no extension was paid",
+                        lease_id,
+                    )
+                nap = min(self.poll_interval_seconds, remaining)
+                self._waited_seconds += nap
+                await self._sleep(nap)
             return self._tool_call("charter_lease", {"leaseId": lease_id})
 
         extend_outputs = by_name["charter_extend"]
@@ -513,7 +529,9 @@ class CharterScriptedModel(Model):
 def _max_lease_polls(poll_interval_seconds: float, poll_timeout_seconds: float) -> int:
     if poll_interval_seconds == 0:
         return 100
-    return int(poll_timeout_seconds // poll_interval_seconds) + 1
+    # Round up so the polls span the whole timeout even when the interval
+    # does not divide it; the final sleep is shortened to land on it.
+    return math.ceil(poll_timeout_seconds / poll_interval_seconds) + 1
 
 
 async def run_example(
@@ -537,6 +555,7 @@ async def run_example(
     model = CharterScriptedModel(
         public_key,
         poll_interval_seconds=poll_interval_seconds,
+        poll_timeout_seconds=poll_timeout_seconds,
         max_lease_polls=polls,
         sleep=sleep,
     )
