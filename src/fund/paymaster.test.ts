@@ -250,6 +250,31 @@ test('tickDue half an interval early', () => {
 
 // ---- opening ----
 
+test('fund accounts for the amount signed when the offer changes price before the open or re-open', async () => {
+  const r = rig();
+  let paid = 9000n;
+  const pay = r.door.pay.bind(r.door);
+  r.door.pay = async (path, json) => {
+    assert.equal(path, '/v1/rent');
+    r.door.offers[0].tickPrice = paid.toString();
+    const answer = await pay(path, json);
+    assert.equal(answer.status, 200);
+    return { ...answer, paid };
+  };
+
+  const { id, leaseId } = await opened(r);
+  assert.equal(r.state.grants[id]!.daySpend?.micro, '9000');
+  assert.equal(r.state.spend.micro, '9000');
+
+  r.door.close(leaseId);
+  r.clock.t += HOUR;
+  paid = 8000n;
+  await r.run();
+  assert.notEqual(r.state.grants[id]!.leaseId, leaseId);
+  assert.equal(r.state.grants[id]!.daySpend?.micro, '17000');
+  assert.equal(r.state.spend.micro, '17000');
+});
+
 test('opens only when home.free > 0', async () => {
   const r = rig();
   r.door.offers = [offer({ home: { diskGiB: 2, retentionDays: 7, slots: 2, free: 0 } })];

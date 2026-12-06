@@ -635,15 +635,16 @@ class Pass {
     switch (rentOutcome(a, pinned !== undefined)) {
       case 'opened': {
         const ok = a as Answer;
+        const paid = ok.paid ?? offer.tick;
         delete g.opening;
         offer.free -= 1;
         const leaseId = isObj(ok.body) ? ok.body.leaseId : undefined;
-        if (typeof leaseId !== 'string' || !ID.test(leaseId)) return this.paidUnusable(g, offer.tick);
+        if (typeof leaseId !== 'string' || !ID.test(leaseId)) return this.paidUnusable(g, paid);
         g.leaseId = leaseId;
         g.offerId = offer.offerId;
         g.leaseTicks = 0;
         this.readAgainAt(g, ok.body.paidThrough, offer.intervalSeconds);
-        return this.counted(g, offer.tick, { state: 'active', leaseId });
+        return this.counted(g, paid, { state: 'active', leaseId });
       }
       case 'lost':
         this.backOff(g);
@@ -806,15 +807,16 @@ class Pass {
     switch (rentOutcome(a, pinned !== undefined)) {
       case 'opened': {
         const ok = a as Answer;
+        const paid = ok.paid ?? offer.tick;
         delete g.opening;
         offer.free -= 1;
         const leaseId = isObj(ok.body) ? ok.body.leaseId : undefined;
-        if (typeof leaseId !== 'string' || !ID.test(leaseId)) return this.paidUnusable(g, offer.tick);
+        if (typeof leaseId !== 'string' || !ID.test(leaseId)) return this.paidUnusable(g, paid);
         g.leaseId = leaseId;
         g.offerId = offer.offerId;
         g.leaseTicks = 0;
         this.readAgainAt(g, ok.body.paidThrough, offer.intervalSeconds);
-        return this.counted(g, offer.tick, { leaseId });
+        return this.counted(g, paid, { leaseId });
       }
       case 'lost':
         this.backOff(g);
