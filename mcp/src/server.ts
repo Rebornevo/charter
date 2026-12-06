@@ -8,7 +8,7 @@
  * stdout belongs to the MCP transport; every log line here goes to stderr.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -85,14 +85,36 @@ export function loadKey(file: string, make: boolean): `0x${string}` | undefined 
   if (!existsSync(file)) {
     if (!make) return undefined;
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    // Publish through a temp file plus a hard link, so the key path is either absent or holds the
+    // whole key, never an empty file. A plain `wx` create leaves the path existing-but-empty while
+    // the key bytes are still being written, so a second server starting at the same moment reads
+    // an empty file and exits, and a crash in that window bricks every later start on the empty
+    // file. Linking never overwrites, so the never-replace-a-key guarantee holds: the loser of a
+    // concurrent first start gets EEXIST and reads the winner's complete key.
+    const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
     try {
-      writeFileSync(file, `0x${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
-    } catch (e) {
-      // Another server started at the same moment and made it first: use that one.
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      writeFileSync(tmp, `0x${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
+      try {
+        linkSync(tmp, file);
+      } catch (e) {
+        // Another server started at the same moment and made it first: use that one.
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      }
+    } finally {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        // Already linked away, or never created: nothing to clean up.
+      }
     }
   }
   const key = readFileSync(file, 'utf8').trim();
+  if (key === '') {
+    // Only reachable from an interrupted create by the old non-atomic publish: the file was left
+    // empty and no key was ever stored. It is not deleted here, since an older server might still
+    // be mid-write; the operator can remove it and start again.
+    throw new Error(`${file} holds no key: an interrupted first run left it empty. Delete the file and start again to make a new key.`);
+  }
   if (!KEY.test(key)) throw new Error(`${file} must hold one private key: 0x and 64 hex digits`);
   return key as `0x${string}`;
 }
