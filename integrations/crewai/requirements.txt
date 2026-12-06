@@ -1,0 +1,4 @@
+crewai==1.15.50
+crewai-tools[mcp]==1.15.50
+mcp==1.30.0
+pytest==9.2.0
