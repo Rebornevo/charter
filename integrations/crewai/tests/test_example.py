@@ -114,3 +114,15 @@ def test_summarize_still_running_result_names_the_lease():
         "Lease " + "a" * 32 + ": Still running. Call charter_lease with this leaseId "
         "to collect the output; it costs nothing and the hour is already paid."
     )
+
+
+def test_server_env_forwards_only_charter_and_runtime_vars(monkeypatch):
+    monkeypatch.setenv("CHARTER_MAX_USDC_PER_DAY", "5")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "not-forwarded")
+    env = example._server_env()
+    assert env["CHARTER_MAX_USDC_PER_DAY"] == "5"
+    assert "AWS_SECRET_ACCESS_KEY" not in env
+    assert all(
+        key.startswith("CHARTER_") or key in example._FORWARDED_ENV_VARS
+        for key in env
+    )
