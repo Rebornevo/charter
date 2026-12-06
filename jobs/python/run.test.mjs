@@ -73,6 +73,16 @@ test('a script past the wall cap is killed with its children and reported as tim
   assert.equal(r.result.stdout, 'started\n');
 });
 
+test('a script whose setsid helper outlives it still reports what the script printed', opts, () => {
+  const script = 'import subprocess, sys\nsubprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)\nprint("hello-from-script", flush=True)';
+  const t = Date.now();
+  const r = run(script);
+  assert.ok(Date.now() - t < 20_000, 'the wrapper must return promptly');
+  assert.equal(r.code, 0);
+  assert.equal(r.result.exitCode, 0);
+  assert.equal(r.result.stdout, 'hello-from-script\n');
+});
+
 test('an empty or oversize script is a bad input: error.txt and exit 2, no result', opts, () => {
   const empty = run('   ');
   assert.equal(empty.code, 2);

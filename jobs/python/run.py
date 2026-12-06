@@ -33,11 +33,21 @@ def fail(message):
 
 
 def drain(stream, cap, sink):
-    """Keep the first `cap` bytes, read and drop the rest so the script never blocks on a full pipe."""
+    """Keep the first `cap` bytes, read and drop the rest so the script never blocks on a full pipe.
+
+    Publish into the sink as chunks arrive: a reader whose pipe never reaches EOF
+    (a setsid descendant holding it open past the script's exit) still leaves
+    everything read so far, instead of reporting empty output after the join timeout.
+    """
     kept = bytearray()
     truncated = False
+    sink['bytes'] = b''
+    sink['truncated'] = False
     while True:
-        chunk = stream.read(READ_CHUNK)
+        # read1, not read: read(READ_CHUNK) waits for a full buffer or EOF, so a
+        # pipe held open by a setsid descendant would never deliver a short final
+        # chunk. read1 returns whatever the pipe has now.
+        chunk = stream.read1(READ_CHUNK)
         if not chunk:
             break
         room = cap - len(kept)
@@ -45,8 +55,8 @@ def drain(stream, cap, sink):
             kept += chunk[:room]
         if len(chunk) > room:
             truncated = True
-    sink['bytes'] = bytes(kept)
-    sink['truncated'] = truncated
+        sink['bytes'] = bytes(kept)
+        sink['truncated'] = truncated
 
 
 def limit_script():
