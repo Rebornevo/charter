@@ -248,7 +248,7 @@ Anyone can run a host. In v1 a host needs a public HTTPS address (no hosts behin
 the door, and is paid only by the door. You set your own tick price; the door adds its fee (`CHARTER_DOOR_FEE`) on
 top for renters.
 
-1. **Install.** On Ubuntu 24.04 (amd64), as root, from a checkout of this repo (the `charter` user makes
+1. **Install.** On Ubuntu 24.04 (amd64 or arm64), as root, from a checkout of this repo (the `charter` user makes
    its own in step 2):
    `HOST_NAME=<your DNS name> bash deploy/host/install-host.sh`. It installs docker, gVisor's `runsc`,
    Node 22 and Anyone's `anon` from their signed repositories, makes the `charter` user, runs Caddy

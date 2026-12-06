@@ -346,7 +346,7 @@ addition to the pull script once there is an account for it.
 Anyone can run a host; hel1 is set up the same way as a stranger's. The steps are in README.md, "Run a
 host"; every variable is in `docs/env.md`. In short:
 
-1. `sudo HOST_NAME=<name> bash deploy/host/install-host.sh` on Ubuntu 24.04 amd64: docker, gVisor, Node 22,
+1. `sudo HOST_NAME=<name> bash deploy/host/install-host.sh` on Ubuntu 24.04 (amd64 or arm64): docker, gVisor, Node 22,
    anon, the `charter` user, Caddy (pinned `caddy:2.10.2` image on the host network, unit
    `charter-caddy.service`, config `/etc/charter-caddy/Caddyfile`) terminating TLS for `https://<name>` in
    front of `127.0.0.1:7401`, and `~charter/.config/charter/env` from `deploy/host/env.example` when there is
