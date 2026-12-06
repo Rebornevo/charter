@@ -387,7 +387,8 @@ test('extend refuses a lease that is over and pays nothing', async () => {
   assert.equal(d.paid.length, 0);
 });
 
-const KEY = 'ssh-ed25519 AAAA one';
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL6GHRl6kuACvtyvt4Dact1/vOFOty0ZmRPBMUeSCR2k test@charter';
+const JUNK_KEY = 'ssh-ed25519 AAAA one';
 
 test('pitch posts to /v1/grants and returns the token', async () => {
   const d = fake({}, rentOk);
@@ -409,6 +410,7 @@ test('pitch checks its input before any request and names the door error when re
     { ...base, sshKeys: [] },
     { ...base, sshKeys: [KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY] },
     { ...base, sshKeys: ['-----BEGIN OPENSSH PRIVATE KEY-----'] },
+    { ...base, sshKeys: [JUNK_KEY] },
     { ...base, image: 'other' as any },
     { ...base, link: 'http://example.com' },
     { ...base, link: 'https://e.com/' + 'a'.repeat(200) },
@@ -459,7 +461,7 @@ test('allowanceLink posts the keys, returns the token and a message for the pers
 
 test('allowanceLink checks keys before any request, refuses private keys, and maps door errors', async () => {
   const d = fake({});
-  for (const keys of [[], [KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY], ['-----BEGIN OPENSSH PRIVATE KEY-----'], ['nonsense']]) {
+  for (const keys of [[], [KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY], ['-----BEGIN OPENSSH PRIVATE KEY-----'], ['nonsense'], [JUNK_KEY]]) {
     await assert.rejects(allowanceLink(d, { sshKeys: keys }), Error);
   }
   await assert.rejects(allowanceLink(d, { sshKeys: ['-----BEGIN OPENSSH PRIVATE KEY-----'] }), /private key/);

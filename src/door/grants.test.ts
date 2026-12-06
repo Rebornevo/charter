@@ -44,7 +44,18 @@ test('validatePitch refuses a link that is not https', () => {
 });
 
 test('validatePitch refuses nine keys', () => {
-  const keys = Array.from({ length: 9 }, (_, i) => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${String(i).repeat(5)}`);
+  // Nine real keys: the refusal is the count, not the key bytes.
+  const keyN = (i: number) => {
+    const field = (b: Buffer) => {
+      const h = Buffer.alloc(4);
+      h.writeUInt32BE(b.length, 0);
+      return Buffer.concat([h, b]);
+    };
+    const key = Buffer.alloc(32);
+    key.writeUInt32BE(i, 28);
+    return `ssh-ed25519 ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(key)]).toString('base64')}`;
+  };
+  const keys = Array.from({ length: 9 }, (_, i) => keyN(i));
   assert.equal(validatePitch({ ...good(), sshKeys: keys }).ok, false);
   assert.equal(validatePitch({ ...good(), sshKeys: [] }).ok, false);
 });

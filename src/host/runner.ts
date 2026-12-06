@@ -358,7 +358,10 @@ export function dockerRunner(opts: {
       }
       let home: { rec: HomeRecord; homeId: string } | undefined;
       if (h) {
-        const keys = normalizeSshKeys((job.args.SSH_KEYS ?? '').split('\n'));
+        // The job's keys were already validated by the door at open; this re-validates the stored job on
+        // every create, including a restart, so the blob check is skipped here: a live home opened with
+        // a junk key before that check must not close after the host upgrades.
+        const keys = normalizeSshKeys((job.args.SSH_KEYS ?? '').split('\n'), { checkBlob: false });
         if (!keys) throw new RunnerError('bad_input', 'SSH_KEYS');
         const homeId = homeIdOf(keys);
         home = { rec: record(h, homeId), homeId };

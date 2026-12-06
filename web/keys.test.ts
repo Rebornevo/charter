@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { parseSshKeys, sshLine } from './keys.js';
 
 const ED = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl you@host';
-const EC = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY=';
+// Real keys (ssh-keygen): the blob check needs a real wire-format payload, not just the right shape.
+const EC = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBMbZ5xVLmb2Ms642vHBVD0Vowo7o58tn22VwfSR/UAMuHsQlakALoGBfFg7f/ENjCm1+6ZtsfjYGAoWX5tT39rY= test@charter';
+const RSA = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCr83iBTs4zK5k9NijZZCP1YyXUWr9pRwPYh9+Ysb0LPHUrgcKG5JTbp4vlKf/STTQYZd2/Qp7vRtqGKI9EQjukPyMA9OY5BZBsb/MDLh3UIsCvdvTLhirEwnC2Xgb51lcb8eML61rchsSU15DVGFrM+bJL6szllEPuRTy3l+01XXNlwGY8Apta3gVgNO0cF3UxBfdj0QzDxew2w5+JTn5+TLN4PFDsNH/tkePIB2pvX7snhBu9ErnWYpfiDyTsASmHYZwfY8gfv8qk1d26rZKq1gKYrKPdbPNbIRNPq/kc5fQ8y5IEPkP3gByUur5rowMvp9segCMADdmd2Sc5ZAfr test@charter';
 
 test('parseSshKeys accepts one key per line and names the bad line', () => {
   assert.deepEqual(parseSshKeys(`\n  ${ED}  \n\n${EC}\n`), [ED, EC], 'blank lines skipped, lines trimmed');
-  assert.deepEqual(parseSshKeys('ssh-rsa AAAAB3NzaC1yc2E= a comment with spaces'), ['ssh-rsa AAAAB3NzaC1yc2E= a comment with spaces']);
+  assert.deepEqual(parseSshKeys(`${RSA} a comment with spaces`), [`${RSA} a comment with spaces`]);
   assert.equal(parseSshKeys(''), 'Paste at least one SSH public key.');
   assert.equal(parseSshKeys(' \n \n'), 'Paste at least one SSH public key.');
   assert.equal(parseSshKeys(Array(9).fill(ED).join('\n')), 'At most 8 keys.');
@@ -18,6 +20,22 @@ test('parseSshKeys accepts one key per line and names the bad line', () => {
   assert.equal(parseSshKeys('sk-ssh-ed25519@openssh.com AAAA'), 'Line 1 is not an SSH public key.');
   assert.equal(parseSshKeys(`ssh-ed25519 ${'A'.repeat(1024)}`), 'Line 1 is not an SSH public key.', 'over 1024 bytes');
   assert.equal(parseSshKeys('ssh-ed25519 AAAA you@hést'), 'Line 1 is not an SSH public key.', 'non-ASCII comment');
+});
+
+test('parseSshKeys refuses a base64 payload that is not an SSH key blob', () => {
+  // The browser must not pass a line the door then refuses (#44): same blob rules as src/jobs.ts.
+  assert.equal(parseSshKeys('ssh-ed25519 AAAA'), 'Line 1 is not an SSH public key.', 'not a wire-format blob');
+  assert.equal(
+    parseSshKeys('ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY='),
+    'Line 1 is not an SSH public key.',
+    'an ECDSA key with no point',
+  );
+  assert.equal(parseSshKeys('ssh-rsa AAAAB3NzaC1yc2E='), 'Line 1 is not an SSH public key.', 'an RSA key with no mpints');
+  assert.equal(
+    parseSshKeys('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl='),
+    'Line 1 is not an SSH public key.',
+    'non-canonical base64',
+  );
 });
 
 test('sshLine gives the exact line for a plain access and nothing for anything else', () => {

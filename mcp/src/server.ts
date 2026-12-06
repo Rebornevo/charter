@@ -30,6 +30,7 @@ import {
   allowanceLink,
   allowanceStatus,
   allowanceStop,
+  isSshKeyLine,
   lease,
   microToUsdc,
   onlyDoorExact,
@@ -197,8 +198,6 @@ async function body(res: Response): Promise<any> {
 
 const text = (o: unknown) => ({ content: [{ type: 'text' as const, text: typeof o === 'string' ? o : JSON.stringify(o, null, 2) }] });
 const fail = (e: unknown) => ({ content: [{ type: 'text' as const, text: `Error: ${(e as Error)?.message ?? String(e)}` }], isError: true });
-
-const SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$/;
 
 /** What the server can do, as plain functions: the MCP tools and the command line both call these. */
 export interface Actions {
@@ -399,7 +398,7 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
     rentHome: async (sshKeys, image, referral) => {
       const keys = (Array.isArray(sshKeys) ? sshKeys : []).map((k) => String(k).trim()).filter(Boolean);
       if (keys.length < 1 || keys.length > 8) throw new Error('give 1 to 8 SSH public keys; nothing was paid');
-      const bad = keys.find((k) => k.length > 1023 || !SSH_KEY.test(k));
+      const bad = keys.find((k) => k.length > 1023 || !isSshKeyLine(k));
       if (bad !== undefined) {
         throw new Error(
           /PRIVATE KEY/.test(bad)

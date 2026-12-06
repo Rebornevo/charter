@@ -1,9 +1,52 @@
 // The browser's copy of the door's SSH key rules (src/jobs.ts normalizeSshKeys): the bundle does not import
-// src/, which uses Node APIs. The door checks again; this only names the bad line before anything is paid.
+// src/, which uses Node APIs. The same blob check lives here so the browser does not pass a line the door
+// then refuses; the door checks again, this only names the bad line before anything is paid.
 
 const MAX_SSH_KEYS = 8;
 const MAX_SSH_KEY_BYTES = 1024;
 const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2})(?: [\x20-\x7e]*)?$/;
+
+/**
+ * Whether `b64` is a real SSH public key blob of `type` — the same rules as src/jobs.ts isSshKeyBlob,
+ * written without Node APIs: canonical base64 that decodes to length-prefixed wire-format fields which
+ * exactly consume the blob, the first naming the declared type, and the fields that key type requires:
+ * ed25519 is exactly one 32-byte field, RSA is exactly the two mpints (e, n), and ECDSA is exactly its
+ * curve name and one uncompressed point of that curve's length (65/97/133 bytes).
+ */
+function isSshKeyBlob(type: string, b64: string): boolean {
+  let raw: Uint8Array;
+  try {
+    const bin = atob(b64);
+    raw = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  } catch {
+    return false;
+  }
+  if (btoa(String.fromCharCode(...raw)) !== b64) return false; // non-canonical base64
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const text = new TextDecoder();
+  const fields: Uint8Array[] = [];
+  let off = 0;
+  while (off < raw.length) {
+    if (off + 4 > raw.length) return false;
+    const n = view.getUint32(off);
+    off += 4;
+    if (off + n > raw.length) return false;
+    fields.push(raw.subarray(off, off + n));
+    off += n;
+  }
+  if (fields.length < 2 || text.decode(fields[0]) !== type) return false;
+  if (type === 'ssh-ed25519') return fields.length === 2 && fields[1].length === 32;
+  if (type === 'ssh-rsa') return fields.length === 3 && fields[1].length > 0 && fields[2].length > 0;
+  const ECDSA: Record<string, { curve: string; point: number }> = {
+    'ecdsa-sha2-nistp256': { curve: 'nistp256', point: 65 },
+    'ecdsa-sha2-nistp384': { curve: 'nistp384', point: 97 },
+    'ecdsa-sha2-nistp521': { curve: 'nistp521', point: 133 },
+  };
+  const ecdsa = ECDSA[type];
+  if (!ecdsa) return false;
+  return fields.length === 3 && text.decode(fields[1]) === ecdsa.curve
+    && fields[2].length === ecdsa.point && fields[2][0] === 0x04;
+}
 
 /** One key per line, blank lines skipped: the trimmed lines, or a message naming what is wrong. */
 export function parseSshKeys(text: string): string[] | string {
@@ -11,7 +54,8 @@ export function parseSshKeys(text: string): string[] | string {
   if (lines.length < 1) return 'Paste at least one SSH public key.';
   if (lines.length > MAX_SSH_KEYS) return `At most ${MAX_SSH_KEYS} keys.`;
   for (const { n, t } of lines) {
-    if (new TextEncoder().encode(t).length > MAX_SSH_KEY_BYTES || !SSH_KEY.test(t)) return `Line ${n} is not an SSH public key.`;
+    const m = SSH_KEY.exec(t);
+    if (new TextEncoder().encode(t).length > MAX_SSH_KEY_BYTES || !m || !isSshKeyBlob(m[1], m[2])) return `Line ${n} is not an SSH public key.`;
   }
   return lines.map((l) => l.t);
 }

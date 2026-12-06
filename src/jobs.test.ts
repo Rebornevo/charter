@@ -64,7 +64,7 @@ test('jobFromBody: neither or both job shapes is null, and other keys are ignore
 
 test('normalizeSshKeys: comment, order, CRLF and duplicates do not change the key set', () => {
   const a = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGx1bWFueXJhbmRvbWJ5dGVzMTIzNDU2Nzg5MDEyMzQ1 edison@air\r\n';
-  const b = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC0' + 'A'.repeat(300) + '= x';
+  const b = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQC8yoPDCF7LDYWpIV2PQypz2RbO1JJfrmw6rbphmEcZ0CB0XT4dzM1RBfOIZ/LkcNdg+H6ZRBoJCmyMYPHuc8fKy0dPSFlcvYkco85F0NZJcaHSDAbG/X2Sf8ccb+qGRAb/8OsZqSi2qgw0OV5VK0pM3u7XIZCDoBuzJPxJGSNZHQ== x';
   const n1 = normalizeSshKeys([a, b, b]);
   const n2 = normalizeSshKeys([b.replace(' x', ''), a.trim()]);
   assert.deepEqual(n1, n2);
@@ -84,8 +84,65 @@ test('normalizeSshKeys refuses what the box must not take', () => {
 });
 
 test('normalizeSshKeys takes ecdsa-sha2-nistp256', () => {
-  const k = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY=';
+  const k = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHt7GpVzPt4+kVo4+9CGPk+wIaaZDudWGnoHtwR/EcQQPaQqUn4/HnOLlNohJjDLYMSwjzL7hkxYWsLX81tAiNE=';
   assert.deepEqual(normalizeSshKeys([k + ' me']), [k]);
+});
+
+test('normalizeSshKeys takes ecdsa-sha2-nistp384 and ecdsa-sha2-nistp521', () => {
+  const p384 = 'ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBIdXcrG70OPBH05TgwIFmC7Hh9kLC1pj+orv+iFBvwqxWTvJTMhUhOvclTkF1rW9V7OF+m3ALzHnqQ3twOj7uxnLuhGNv84fDKJp9gTTOLfQtrnZT+6LHKZF+LOxeXTEQQ==';
+  const p521 = 'ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBAEWmD1VJvYj3EzGNF3rfXPr+6q1I2OGmhnFh+rTtGqt+M61Ke8fpouy0qkq4CH9EMbf0o+6yWXV3+3oC3TTM68MBwAF0YuVdaK8S6sk/9LhwWqFBXF5O+HVl09X5Yra2rdAMkYKduBc33+scc8pDRmyrwyV7kfAg6+AIcz677eFS65OFQ==';
+  assert.deepEqual(normalizeSshKeys([p384, p521]), [p384, p521]);
+});
+
+test('normalizeSshKeys without the blob check takes keys the strict check refuses (host restart)', () => {
+  // A live home opened with a junk key before the blob check: the host re-validates the stored job on
+  // every create, including a restart, so the legacy shape must still pass it.
+  const junk = 'ssh-ed25519 AAAA';
+  assert.equal(normalizeSshKeys([junk]), null, 'the strict check refuses it');
+  assert.deepEqual(normalizeSshKeys([junk], { checkBlob: false }), [junk]);
+  // The legacy shape rules still apply: a line that is not a key at all stays refused.
+  assert.equal(normalizeSshKeys(['hello'], { checkBlob: false }), null);
+  assert.equal(normalizeSshKeys(['ssh-ed25519 ' + 'A'.repeat(2000)], { checkBlob: false }), null);
+});
+
+test('normalizeSshKeys refuses a base64 payload that is not an SSH key', () => {
+  // A wire-format blob: length-prefixed strings, the first naming the key type.
+  const str = (s: string) => {
+    const b = Buffer.alloc(4 + Buffer.byteLength(s));
+    b.writeUInt32BE(Buffer.byteLength(s), 0);
+    b.write(s, 4);
+    return b;
+  };
+  const field = (b: Buffer) => {
+    const h = Buffer.alloc(4);
+    h.writeUInt32BE(b.length, 0);
+    return Buffer.concat([h, b]);
+  };
+  const blob = (...parts: Buffer[]) => Buffer.concat(parts).toString('base64');
+  const ed = (key: Buffer, extra: Buffer[] = []) => 'ssh-ed25519 ' + blob(str('ssh-ed25519'), field(key), ...extra);
+  const rsa = (e: Buffer, n: Buffer, extra: Buffer[] = []) => 'ssh-rsa ' + blob(str('ssh-rsa'), field(e), field(n), ...extra);
+  const ec = (type: string, curve: string, pt: Buffer, extra: Buffer[] = []) =>
+    `${type} ` + blob(str(type), str(curve), field(pt), ...extra);
+  const point = (len: number, first = 0x04) => Buffer.concat([Buffer.from([first]), Buffer.alloc(len - 1, 1)]);
+  for (const [why, v] of [
+    ['a type string and nothing else', ['ssh-ed25519 ' + blob(str('ssh-ed25519'))]],
+    ['an embedded type that differs from the declared type',
+      ['ssh-ed25519 ' + blob(str('ssh-rsa'), field(Buffer.alloc(32, 1)))]],
+    ['an ed25519 key field that is not 32 bytes', [ed(Buffer.alloc(31, 1))]],
+    ['trailing bytes after the key', [ed(Buffer.alloc(32, 1), [field(Buffer.from([1]))])]],
+    ['non-canonical base64', [ed(Buffer.alloc(32, 1)) + '=']],
+    ['a truncated RSA blob', ['ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC0' + 'A'.repeat(300) + '=']],
+    ['an RSA key with no modulus', ['ssh-rsa ' + blob(str('ssh-rsa'), field(Buffer.from([1, 0, 1])))]],
+    ['an RSA key with an empty exponent', [rsa(Buffer.alloc(0), Buffer.alloc(128, 1))]],
+    ['an RSA key with an empty modulus', [rsa(Buffer.from([1, 0, 1]), Buffer.alloc(0))]],
+    ['an RSA key with a trailing field', [rsa(Buffer.from([1, 0, 1]), Buffer.alloc(128, 1), [field(Buffer.from([1]))])]],
+    ['an ECDSA key with no point', ['ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY=']],
+    ['an ECDSA key naming the wrong curve', [ec('ecdsa-sha2-nistp256', 'nistp384', point(65))]],
+    ['an ECDSA point one byte short', [ec('ecdsa-sha2-nistp256', 'nistp256', point(64))]],
+    ['an ECDSA point that is not uncompressed', [ec('ecdsa-sha2-nistp256', 'nistp256', point(65, 0x03))]],
+    ['an ECDSA key with a trailing field', [ec('ecdsa-sha2-nistp256', 'nistp256', point(65), [field(Buffer.from([1]))])]],
+    ['a p384 key with a p256-length point', [ec('ecdsa-sha2-nistp384', 'nistp384', point(65))]],
+  ] as const) assert.equal(normalizeSshKeys(v as unknown), null, why);
 });
 
 test('jobFromBody: { home: { sshKeys } } is a home job and excludes the other two', () => {
