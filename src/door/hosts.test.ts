@@ -36,11 +36,13 @@ test('hostIdOf is the sha256 hex of the normalized url', () => {
   assert.notEqual(hostIdOf('https://a.example'), hostIdOf('https://b.example'));
 });
 
-test('normalizeHostUrl rejects multiple trailing dots and empty DNS labels', () => {
+test('normalizeHostUrl rejects leading/multiple trailing dots and empty DNS labels', () => {
   assert.equal(normalizeHostUrl('https://localhost..'), null);
   assert.equal(normalizeHostUrl('https://foo.localhost..'), null);
   assert.equal(normalizeHostUrl('https://example.com..'), null);
   assert.equal(normalizeHostUrl('https://a..example.com'), null);
+  assert.equal(normalizeHostUrl('https://.example.com'), null);
+  assert.equal(normalizeHostUrl('https://.localhost'), null);
   assert.equal(normalizeHostUrl('https://example.com.'), 'https://example.com');
 });
 
