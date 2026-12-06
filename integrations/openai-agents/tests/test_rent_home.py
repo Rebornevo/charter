@@ -110,6 +110,35 @@ class CharterOpenAIAgentsExampleTests(unittest.IsolatedAsyncioTestCase):
                 ["charter_rent_home", "charter_lease", "charter_lease"],
             )
 
+    async def test_polling_waits_the_full_timeout(self) -> None:
+        sleeps: list[float] = []
+
+        async def record_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            server, call_log = self.fake_server(Path(tmp), "never_ssh")
+            with self.assertRaisesRegex(rent_home.ToolRefusal, "no extension was paid"):
+                await rent_home.run_example(
+                    PUBLIC_KEY,
+                    server,
+                    poll_interval_seconds=400,
+                    poll_timeout_seconds=600,
+                    sleep=record_sleep,
+                )
+
+            self.assertEqual(sleeps, [400, 200])
+            self.assertEqual(
+                [call["name"] for call in self.calls(call_log)],
+                ["charter_rent_home", "charter_lease", "charter_lease", "charter_lease"],
+            )
+
+    def test_max_lease_polls_rounds_up(self) -> None:
+        self.assertEqual(rent_home._max_lease_polls(400, 600), 3)
+        self.assertEqual(rent_home._max_lease_polls(700, 600), 2)
+        self.assertEqual(rent_home._max_lease_polls(60, 600), 11)
+        self.assertEqual(rent_home._max_lease_polls(0, 600), 100)
+
     async def test_unusable_ssh_address_stops_before_extend(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             server, call_log = self.fake_server(Path(tmp), "invalid_ssh")
