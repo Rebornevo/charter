@@ -140,7 +140,7 @@ export async function safeFetch(input: string | URL | Request, init: SafeFetchIn
             signal.addEventListener('abort', () => reject(why()), { once: true });
           }),
         ]);
-      } catch (e) {
+      } catch {
         if (signal.aborted) throw why();
         throw new SafeFetchError('bad_url', 'does not resolve');
       }
