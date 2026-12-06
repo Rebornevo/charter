@@ -204,12 +204,43 @@ def run_crew(urls: list[str], tools: list[Any], record: dict[str, Any]) -> str:
     return str(crew.kickoff())
 
 
+# Only these variables, plus every CHARTER_* setting, reach the charter-mcp
+# subprocess; the rest of the operator's environment stays in this process.
+_FORWARDED_ENV_VARS = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
+
+
+def _server_env() -> dict[str, str]:
+    """The charter-mcp subprocess environment: PATH/HOME and the proxy/CA
+    settings npx needs, plus every CHARTER_* setting (the spend caps among
+    them). Unrelated shell variables are not forwarded."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key.startswith("CHARTER_") or key in _FORWARDED_ENV_VARS
+    }
+
+
 def charter_tools(record: dict[str, Any]):
     """Attach `charter-mcp` over stdio and return (tools, close) for the crew.
 
     Only `charter_fetch_pages` is handed to the agent: it is the one paid
     tool this example uses, and a short tool list keeps the agent from
-    picking a different paid tool.
+    picking a different paid tool. The subprocess env forwards only
+    PATH/HOME, the proxy/CA settings npx needs, and CHARTER_* settings.
     """
     from crewai_tools import MCPServerAdapter
     from mcp import StdioServerParameters
@@ -217,7 +248,7 @@ def charter_tools(record: dict[str, Any]):
     params = StdioServerParameters(
         command="npx",
         args=["-y", CHARTER_MCP_PACKAGE],
-        env=dict(os.environ),
+        env=_server_env(),
     )
     adapter = MCPServerAdapter(params)
     tools = [recording_tool(t, record) for t in adapter.tools if t.name == FETCH_TOOL]
