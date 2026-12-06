@@ -91,10 +91,24 @@ function flag(env: Record<string, string | undefined>, name: string): boolean {
   return v === '1' || v === 'true' || v === 'yes';
 }
 
-/** A dotted IPv4 address, each octet 0-255. `docker run -p <host>:<port>:2222` binds it, and docker takes only an IP there. */
+/** A public dotted IPv4 address: four octets 0-255, and not in a range that is never a rented home on the public internet (this network, private, CGNAT, loopback, link-local, documentation, benchmarking, multicast, reserved). The same ranges the sshLine copies (web/keys.ts, src/cli.ts, mcp/src/core.ts) enforce when printing the line. `docker run -p <host>:<port>:2222` binds it, and docker takes only an IP there. */
 function publicIPv4(v: string): boolean {
   const octets = v.split('.');
-  return octets.length === 4 && octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255);
+  if (octets.length !== 4 || octets.some((o) => !/^\d{1,3}$/.test(o) || Number(o) > 255)) return false;
+  const a = Number(octets[0]);
+  const b = Number(octets[1]);
+  const c = Number(octets[2]);
+  if (a === 0 || a === 10 || a === 127) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
+  if (a === 198 && b >= 18 && b <= 19) return false;
+  if (a === 198 && b === 51 && c === 100) return false;
+  if (a === 203 && b === 0 && c === 113) return false;
+  if (a >= 224) return false;
+  return true;
 }
 
 export function loadConfig(env: Record<string, string | undefined>): HostConfig {
@@ -140,7 +154,7 @@ export function loadConfig(env: Record<string, string | undefined>): HostConfig 
     }
     const publicHost = env.CHARTER_HOME_PUBLIC_HOST?.trim() || undefined;
     if (publicHost !== undefined && !publicIPv4(publicHost)) {
-      throw new Error('CHARTER_HOME_PUBLIC_HOST must be a dotted IPv4 address (docker binds it; a hostname is not accepted), without a scheme or port');
+      throw new Error('CHARTER_HOME_PUBLIC_HOST must be a public dotted IPv4 address (docker binds it; a hostname is not accepted), without a scheme or port');
     }
     const rawDisk = env.CHARTER_HOME_DISK_GIB?.trim() || String(HOME_DISK_GIB);
     const diskGib = /^\d+$/.test(rawDisk) ? Number(rawDisk) : NaN;
