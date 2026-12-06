@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -214,6 +216,30 @@ class CharterAgentTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([c[0] for c in calls], ["charter_wallet"])
         self.assertEqual(json.loads(out)["wallet"], WALLET)
+
+
+class ServerEnvTest(unittest.TestCase):
+    def test_only_charter_and_runtime_vars_are_forwarded(self):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PATH": "/usr/bin",
+                "HOME": "/home/operator",
+                "CHARTER_MAX_USDC_PER_DAY": "5",
+                "AWS_SECRET_ACCESS_KEY": "not-forwarded",
+                "OPENAI_API_KEY": "not-forwarded",
+            },
+            clear=True,
+        ):
+            env = charter_agent._server_env()
+        self.assertEqual(
+            env,
+            {
+                "PATH": "/usr/bin",
+                "HOME": "/home/operator",
+                "CHARTER_MAX_USDC_PER_DAY": "5",
+            },
+        )
 
 
 if __name__ == "__main__":
