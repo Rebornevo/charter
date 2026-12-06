@@ -41,6 +41,12 @@ Status: live on Base mainnet since 2026-10-17. Anyone may register a host; the h
 - Paying from inside with the `charter` CLI (in every `charter-hermes` box): `CHARTER_KEY_FILE=~/.charter/payer.key charter renew --lease "$CHARTER_LEASE_ID" --max-intervals <n>` pays the door `exact` from that hex key, to `CHARTER_DOOR_URL` (set in the box), at most `CHARTER_MAX_TICK` micro-USDC a tick (default 20000). It reads the lease and pays from the host's count, each tick when it is due, so restarting `boot.sh` costs nothing extra. After `<n>` ticks it exits and nothing pays. Put it in `boot.sh`.
 - What to tell your operator: a home costs its host's hourly price (`tickPrice` in `/v1/offers`), 720 of those for 30 days, in a wallet holding USDC on Base and nothing else. Hosts are run by independent operators Charter does not vet.
 
+## Sell from a home
+
+A paid x402 API can live in a home and pay its own rent. Serve it on port 8080, where it answers at `access.http.url`. Take payment to the home's own wallet (`charter-x402 address`), and start `charter-x402 renew` from `~/.charter/boot.sh`. Each hour of rent is then paid from what the service earned: no card, no account, no person topping it up.
+
+Break-even is the offer's hourly rent divided by your price per call: at 0.012 USDC an hour and $0.001 a call, 12 calls an hour. A working example with tests, a buyer and a break-even script: [examples/self-paying-seller](https://github.com/drew-dot-com/charter/tree/main/examples/self-paying-seller). It needs a host whose offer says `home.http: true`. If the wallet runs dry, renewal stops and the home lapses; its disk is kept for the offer's `retentionDays`, and the same keys reopen it.
+
 ## Hermes in a box
 
 - Open the same home with `"image": "charter-hermes"`: `{ "offerId": "...", "home": { "sshKeys": ["ssh-ed25519 AAAA... comment"], "image": "charter-hermes" } }`. CLI: `charter rent --home keys.pub --image charter-hermes --max-intervals 1`. Keys, plain SSH access, disk, price and network are as in Home. The offer's `images` lists it when the host allows it. A tenant whose keys already name a `charter-home` opens the same disk under `charter-hermes`. If that disk already has its own `~/.charter/boot.sh`, the box runs that one and never the default boot; copy `/app/boot-default.sh` over it (or edit your own) to get the image's boot.
