@@ -517,22 +517,20 @@ class One {
     const leaseId = h.leaseId;
     const { lease, body } = await this.readLease(leaseId);
     const interval = isObj(body.offer) && Number.isSafeInteger(body.offer.intervalSeconds) && body.offer.intervalSeconds > 0 ? (body.offer.intervalSeconds as number) : 3600;
-    const tick = isObj(body.offer) ? billablePrice(body.offer.tickPrice) : undefined;
-    // Never more an hour than the price the person saw when they approved.
-    const approved = billablePrice(this.a.tickMicro);
-    if (tick !== undefined && (approved === undefined || tick > approved)) {
-      await this.post({ reason: PRICE_ROSE });
-      return this.backOff('price', `lease ${short(leaseId)} asks ${tick} micro-USDC an hour, above the ${String(this.a.tickMicro)} the person approved; nothing paid or re-opened`);
-    }
-
     if (lease.state === 'closed' || lease.state === 'done') {
       if (this.e.lapsedSince === undefined) {
         this.e.lapsedSince = this.t;
         this.save();
       }
       if (this.t - this.e.lapsedSince > LAPSE_END_MS) return this.finish({ state: 'ended', endReason: 'home_gone' }, st);
-      if (tick === undefined) return this.backOff('price', `lease ${short(leaseId)} has no usable tick price; not re-opened`);
-      return this.reopen(h, leaseId, tick, interval, st);
+      return this.reopen(h, leaseId, interval, st);
+    }
+    const tick = isObj(body.offer) ? billablePrice(body.offer.tickPrice) : undefined;
+    // Never more an hour than the price the person saw when they approved.
+    const approved = billablePrice(this.a.tickMicro);
+    if (tick !== undefined && (approved === undefined || tick > approved)) {
+      await this.post({ reason: PRICE_ROSE });
+      return this.backOff('price', `lease ${short(leaseId)} asks ${tick} micro-USDC an hour, above the ${String(this.a.tickMicro)} the person approved; nothing paid or re-opened`);
     }
     if (this.e.lapsedSince !== undefined) {
       delete this.e.lapsedSince;
@@ -658,7 +656,7 @@ class One {
   }
 
   /** Re-opens the closed home on its own offer, with its own keys and image. Never on another offer. */
-  private async reopen(h: Home, prevLeaseId: string, tick: bigint, interval: number, st: Status): Promise<void> {
+  private async reopen(h: Home, prevLeaseId: string, interval: number, st: Status): Promise<void> {
     const offerId = h.offerId;
     if (offerId === null) return this.backOff('open', `home ${this.a.homeId} has no offer on record; not re-opened anywhere`);
     // A closed lease shows its open-time price; the re-open pays the offer's price now, so check that one too.
@@ -671,7 +669,7 @@ class One {
       await this.post({ reason: PRICE_ROSE });
       return this.backOff('price', `offer ${offerId} asks ${String(row.tickPrice)} micro-USDC an hour, above the ${String(this.a.tickMicro)} the person approved; not re-opened`);
     }
-    tick = now;
+    const tick = now;
     if (!(await this.haveCredit(tick, st))) {
       this.e.nextReadAt = this.t + BACKOFF_MS;
       this.save();

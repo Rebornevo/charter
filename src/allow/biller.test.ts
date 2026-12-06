@@ -1179,3 +1179,38 @@ test('a closed home re-opens at the offer current price when the offer price dro
   assert.equal(r.credit(id), '1000');
   assert.equal(r.door.stateOf(id), 'active');
 });
+
+test('a closed home re-opens when its old lease price exceeded tickMicro but the live offer is within cap', async () => {
+  const r = rig();
+  const { id, homeId } = r.door.home({}, { state: 'closed' });
+  r.state.entries[id] = { allowanceId: id, creditMicro: '14000' };
+  // Closed lease still shows historical tickPrice 12000 (> approved 7000), while live /v1/offers is 7000.
+  r.door.offer = { ...r.door.offer, tickPrice: '12000' };
+  r.door.onGet = (path) => (path === '/v1/offers' ? { status: 200, body: [{ ...r.door.offer, tickPrice: '7000' }] } : undefined);
+  r.door.onPay = (path) => {
+    if (path !== '/v1/rent') return undefined;
+    const leaseId = '88'.repeat(16);
+    const paidThrough = r.clock.t + HOUR;
+    r.door.leases.set(leaseId, { state: 'running', paidIntervals: 1, paidThrough });
+    r.door.homes.get(homeId)!.leaseId = leaseId;
+    return { status: 200, body: { leaseId, state: 'running', paidIntervals: 1, paidThrough }, paid: 7000n };
+  };
+  await r.run();
+  assert.equal(r.door.pays.filter((p) => p.path === '/v1/rent').length, 1);
+  assert.equal(r.credit(id), '7000');
+  assert.equal(r.door.stateOf(id), 'active');
+});
+
+test('a closed home with a higher historical lease price still tracks lapsedSince and ends after LAPSE_END_MS', async () => {
+  const r = rig();
+  const { id } = r.door.home({}, { state: 'closed' });
+  r.state.entries[id] = { allowanceId: id, creditMicro: '14000' };
+  r.door.offer = { ...r.door.offer, tickPrice: '12000' };
+  await r.run();
+  assert.equal(r.door.pays.length, 0);
+  assert.equal(r.state.entries[id]?.lapsedSince, T0);
+  r.clock.t = T0 + LAPSE_END_MS + 60_000;
+  await r.run();
+  assert.equal(r.door.stateOf(id), 'ended');
+  assert.equal(r.door.a(id).endReason, 'home_gone');
+});
