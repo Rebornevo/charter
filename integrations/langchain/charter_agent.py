@@ -165,13 +165,43 @@ def build_graph(tools: Sequence[BaseTool] | Mapping[str, BaseTool]):
     return graph.compile()
 
 
+# Only these variables, plus every CHARTER_* setting, reach the charter-mcp
+# subprocess; the rest of the operator's environment stays in this process.
+_FORWARDED_ENV_VARS = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
+
+
+def _server_env() -> dict[str, str]:
+    """The charter-mcp subprocess environment: PATH/HOME and the proxy/CA
+    settings npx needs, plus every CHARTER_* setting (the spend caps among
+    them). Unrelated shell variables are not forwarded."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key.startswith("CHARTER_") or key in _FORWARDED_ENV_VARS
+    }
+
+
 async def load_charter_tools() -> list[BaseTool]:
     """Start charter-mcp as a stdio MCP server and return its LangChain tools.
 
-    The environment is forwarded so the operator's spend caps
-    (CHARTER_MAX_USDC_PER_HOUR, CHARTER_MAX_USDC_PER_DAY) and any other
-    CHARTER_* setting reach the server; the caps themselves are enforced by
-    charter-mcp, not here.
+    Only PATH/HOME, the proxy/CA settings npx needs, and the operator's
+    CHARTER_* settings (the spend caps CHARTER_MAX_USDC_PER_HOUR and
+    CHARTER_MAX_USDC_PER_DAY among them) are forwarded to the server; the
+    caps themselves are enforced by charter-mcp, not here.
     """
     from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -181,7 +211,7 @@ async def load_charter_tools() -> list[BaseTool]:
                 "transport": "stdio",
                 "command": "npx",
                 "args": ["-y", CHARTER_MCP_PACKAGE],
-                "env": dict(os.environ),
+                "env": _server_env(),
             }
         }
     )
