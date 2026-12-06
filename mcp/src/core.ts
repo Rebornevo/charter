@@ -294,15 +294,16 @@ function isPublicIPv4(host: string): boolean {
 
 /**
  * Whether a shape-checked hostname can be a public DNS name: dotted, not localhost/.localhost/.local, and
- * not all-numeric (an abbreviated IP such as 127.1, which inet_aton reads as 127.0.0.1). A public name can
- * still resolve to a private address; only the literal cases are visible here.
+ * not all-numeric-or-hex (an abbreviated IP such as 127.1, or a hex form such as 0x7f.0.0.1, which
+ * inet_aton reads as 127.0.0.1). A hex label beside a real name (0x7f.example.com) is still a DNS name. A
+ * public name can still resolve to a private address; only the literal cases are visible here.
  */
 function isPublicHostname(host: string): boolean {
   const lower = host.toLowerCase();
   if (lower === 'localhost' || lower.endsWith('.localhost') || lower.endsWith('.local')) return false;
   const labels = lower.split('.');
   if (labels.length < 2) return false;
-  if (labels.every((l) => /^\d+$/.test(l))) return false;
+  if (labels.every((l) => /^\d+$/.test(l) || /^0x[0-9a-f]+$/.test(l))) return false;
   return true;
 }
 const BAD_SSH = 'The host sent an address that is not a valid ssh login, so no command is given. Do not build one from it.';

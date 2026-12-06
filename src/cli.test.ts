@@ -333,9 +333,11 @@ test('public access prints ssh -p', () => {
 });
 
 test('a non-public ssh target prints no line', () => {
-  for (const host of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '169.254.169.254', '0.0.0.0', 'localhost', 'router.local', '127.1']) {
+  for (const host of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '169.254.169.254', '0.0.0.0', 'localhost', 'router.local', '127.1', '0x7f.0.0.1', '0x7f.1', '0xa9.0xfe.0xa9.0xfe']) {
     assert.equal(sshLine({ ssh: { host, port: 22003, user: 'tenant' } }), undefined, host);
   }
+  // A hex-looking label beside a real name is still a DNS name, not an inet_aton address.
+  assert.equal(sshLine({ ssh: { host: '0x7f.example.com', port: 22003, user: 'tenant' } }), 'ssh -p 22003 tenant@0x7f.example.com');
 });
 
 test('onion access still prints the ProxyCommand line', () => {
