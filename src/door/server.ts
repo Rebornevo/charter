@@ -646,8 +646,10 @@ export function doorApp(deps: DoorDeps): express.Express {
     });
     app.post('/v1/allowances/:id/permission', (req, res) => {
       const id = String(req.params.id);
-      const a = allowances.get(id);
-      if (!a) return void res.status(404).json({ error: 'not_found' });
+      const initial = allowances.get(id);
+      if (!initial) return void res.status(404).json({ error: 'not_found' });
+      allowances.liveForHome(initial.homeId);
+      const a = allowances.get(id)!;
       if (a.state !== 'waiting') return void res.status(409).json({ error: 'not_waiting' });
       const v = validatePermission(req.body, { spender, tickMicro: BigInt(a.tickMicro), now: now() });
       if (!v.ok) return void res.status(400).json({ error: v.error });
