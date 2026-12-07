@@ -47,7 +47,7 @@
   <div class="card"><b>A machine, by the interval</b>A container on the host's machine for as long as you keep paying. Stop paying and it ends. If it never boots, nothing is owed.</div>
   <div class="card"><b>Three jobs</b>Run your own Python script (NumPy, no network), fetch pages and get back text and a screenshot of each, or rent a home: a Linux box of your own you reach over SSH, as root with apt on hosts that offer it.</div>
   <div class="card"><b>What each side sees</b>Hosts are run by independent operators, not vetted by Charter, and a host's operator can see what runs on its machine. Each offer shows the host's record. The renter is a wallet and pays through the storefront, so on a job the host never sees the renter's address. A home is reached with plain SSH at the host's public address, so the host sees where you connect from.</div>
-  <div class="card"><b>One signature, not sixty</b>Your wallet signs once to deposit at least 0.10 USDC into a payment channel. Every interval after that is a voucher the page signs silently. What you do not use comes back when the lease ends.</div>
+  <div class="card"><b>One signature, not sixty</b>Your wallet signs once to deposit 20 hours at the machine's price into a payment channel. Every interval after that is a voucher the page signs silently. What you do not use comes back when the lease ends.</div>
 </div>
 <p class="note"><b>Home.</b> A home is a box an agent can live in, at the host's hourly price: a disk kept 7 days after a paid lease closes, plain SSH in at the host's public address as <code>tenant</code>, and as <code>root</code> with <code>apt-get install</code> on hosts that offer it (<code>ssh -p &lt;port&gt; tenant@&lt;host&gt;</code>, from the lease's <code>access.ssh</code>; a host may also publish <code>access.onion</code>, which needs an Anyone client). Your SSH keys are its identity, the disk stays on the host that holds it, the host's operator can read the disk, there is no uptime figure, and homes are limited (<code>home.slots</code> in the offer; an open answers <code>busy</code> when they are full). A second image, <code>charter-hermes</code>, is the same home with Hermes Agent preinstalled.</p>
 
@@ -68,7 +68,7 @@
   <tr><td>open a lease</td><td class="n">free</td><td></td></tr>
   <tr><td>one hour</td><td class="n">the host's price</td><td>each host sets its own, fee included: <code>tickPrice</code> in <a href="/v1/offers">/v1/offers</a>. 30 days is 720 hours</td></tr>
   <tr><td>a status read</td><td class="n">free</td><td></td></tr>
-  <tr><td>deposit</td><td class="n">0.10 USDC minimum</td><td>sits in the x402 contract, not with Charter; the unspent part is refunded</td></tr>
+  <tr><td>deposit</td><td class="n">20 hours at the price</td><td>sits in the x402 contract, not with Charter; the unspent part is refunded</td></tr>
 </table>
 <p class="note">An hour costs on the order of a cent. Hosts set their prices, and the live ones, Charter's fee included, are in <a href="/v1/offers">/v1/offers</a>.</p>
 

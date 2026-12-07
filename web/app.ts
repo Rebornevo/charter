@@ -276,7 +276,7 @@ async function showHome(token: number): Promise<void> {
     el('p', 'lede', 'A container on a host\'s machine, paid in USDC on Base by the hour while it runs, at the price each host sets. Run your own Python script on it, or have it fetch pages and send back a screenshot and the text of each.'),
     el('p', 'note', 'Hosts are run by independent operators. Charter does not vet them, and an operator can see what runs on its machine. Each host shows its record at this door.'),
     list,
-    el('p', 'note', 'No account. Your wallet signs once to put a deposit of at least 0.10 USDC into an x402 channel on Base. Each interval after that is a voucher this page signs silently, and what you do not use comes back about two hours after the lease goes quiet.'),
+    el('p', 'note', 'No account. Your wallet signs once to put a deposit of 20 hours at the machine\'s price into an x402 channel on Base. Each interval after that is a voucher this page signs silently, and what you do not use comes back about two hours after the lease goes quiet.'),
     dev ? el('p', 'note', 'Local test mode: payments are skipped.') : null,
     recent,
   );
@@ -939,7 +939,7 @@ function render(p: LeasePage): void {
     const h = el('h2', undefined, 'Your channel');
     if (dev) return [h, el('div', 'channel', 'Local test mode: no channel, nothing is paid.')];
     if (!wallet) return [h, el('div', 'channel', 'Connect your wallet to see what is in your channel.')];
-    if (!summary) return [h, el('div', 'channel', 'No channel yet. The first interval opens one with a single signature: a deposit of at least 0.10 USDC into the x402 contract on Base. Every interval after that is a voucher this page signs silently.')];
+    if (!summary) return [h, el('div', 'channel', 'No channel yet. The first interval opens one with a single signature: a deposit of 20 hours at the machine\'s price into the x402 contract on Base. Every interval after that is a voucher this page signs silently.')];
     const dl = el('dl');
     const row = (k: string, v: string) => dl.append(el('dt', undefined, k), el('dd', undefined, v));
     row('In the channel', formatUsdc(summary.balance));

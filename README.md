@@ -75,7 +75,7 @@ door's fee included; 30 days is 720 hours. Opens and status reads are free.
 ## Rent
 
 From a browser: open the storefront at https://rent.charterhome.dev, connect a wallet holding USDC on Base, pick a machine, enter
-URLs and click Rent. Your wallet signs once to put a deposit (at least 0.10 USDC) into an x402
+URLs and click Rent. Your wallet signs once to put a deposit (20 hours at the machine's price) into an x402
 channel. Each interval after that is signed by the page, silently. What you do not use comes back
 when the lease ends.
 
