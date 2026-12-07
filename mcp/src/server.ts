@@ -519,7 +519,7 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
     {
       title: 'Read a Charter lease',
       description:
-        'Free. The state of a lease opened by this server: running, done or closed, the paid time left, a home\'s SSH address once published, and a finished job\'s output (a Python job\'s stdout, stderr and exit code, or a fetch job\'s page text).',
+        'Free. The state of a lease opened by this server: running, done or closed, the paid time left, a home\'s SSH address once published (and its onion address and public https address, when the host publishes them), and a finished job\'s output (a Python job\'s stdout, stderr and exit code, or a fetch job\'s page text).',
       inputSchema: { leaseId: z.string().regex(/^[0-9a-f]{32}$/).describe('the 32 hex character leaseId a paid tool returned') },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },

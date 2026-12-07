@@ -252,6 +252,30 @@ test('a lease view gives no ssh command for an address that is not a valid login
   assert.match(sshHow({ host: onion, port: 22, user: 'tenant' }), new RegExp(`tenant@${onion}`));
 });
 
+test('a home\'s lease view keeps the https address and the onion way in the host published', async () => {
+  const onion = 'x'.repeat(56) + '.anyone';
+  const access = {
+    ssh: { host: '37.27.86.235', port: 22003, user: 'tenant' },
+    onion: { host: onion, port: 22, user: 'tenant' },
+    http: { url: 'https://habc123.homes.example.com', port: 8080 },
+  };
+  const d = fake({ [`/v1/leases/${ID}`]: { status: 200, body: { lease: { state: 'running', paidIntervals: 1, access } } } });
+  const { view } = await lease(d, ID);
+  assert.deepEqual(view.http, { url: 'https://habc123.homes.example.com', port: 8080 });
+  assert.equal(view.onion?.host, onion);
+  assert.match(view.onion!.how, new RegExp(`Anyone client.*tenant@${onion}`));
+  assert.equal(view.ssh?.how, 'Plain SSH: ssh -p 22003 tenant@37.27.86.235');
+
+  for (const url of ['http://habc.example.com', 'https://u:p@habc.example.com', 'https://habc.example.com/x', 'https://-x.example.com', 'https://h.anyone', 'javascript:alert(1)', 42]) {
+    const bad = fake({ [`/v1/leases/${ID}`]: { status: 200, body: { lease: { state: 'running', paidIntervals: 1, access: { ...access, http: { url, port: 8080 } } } } } });
+    const { view: v } = await lease(bad, ID);
+    assert.equal(v.http, undefined, `no https address repeated: ${String(url)}`);
+  }
+  const plain = fake({ [`/v1/leases/${ID}`]: { status: 200, body: { lease: { state: 'running', paidIntervals: 1, access: { ssh: access.ssh } } } } });
+  const { view: p } = await lease(plain, ID);
+  assert.ok(!('http' in p) && !('onion' in p), 'no access.http or access.onion: the view has neither');
+});
+
 test('a lease read shows the paid time left and a home\'s way in', async () => {
   const through = Date.UTC(2026, 10, 18, 12, 40);
   const d = fake({
