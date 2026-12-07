@@ -12,11 +12,13 @@ import type { JobSpec } from '../types.js';
 import { DoorOfferMovedError, doorHostApi } from './door-host-api.js';
 import { HostError } from './host-api.js';
 import { runLease } from './run-lease.js';
-import { exitJob, listedRegistry, OFFER, testHost } from './test-host.js';
+import { exitJob, HOURLY, listedRegistry, OFFER, testHost } from './test-host.js';
 
 const JOB: JobSpec = { image: 'charter-job-fetch', args: { URLS: 'https://example.com/a,https://example.com/b' } };
 const RESULT = Buffer.from(JSON.stringify({ ok: true }));
 const OFFER_ID = `${OFFER.hostId}:${OFFER.id}`;
+/** The hourly offer's id: same host, 3600 s intervals, so two paid ticks earn a 176-read budget. */
+const HOURLY_ID = `${HOURLY.hostId}:${HOURLY.id}`;
 /** What the stand-in client says each paid tick cost: the exact price a 402 would ask. */
 const PRICE = 5000n;
 
@@ -91,6 +93,33 @@ test('doorHostApi drives runLease to done against a stub door', async () => {
     assert.equal(c.paths[0], 'POST /v1/leases');
     assert.deepEqual(c.paths.filter((p) => p.startsWith('PAY')), [`PAY /v1/leases/${r.lease.id}/ticks`, `PAY /v1/leases/${r.lease.id}/ticks`]);
     assert.ok(c.paths.includes(`GET /v1/leases/${r.lease.id}/output/0`));
+  } finally {
+    d.close();
+    h.close();
+  }
+});
+
+test('doorHostApi returns a 4 MiB output whole: the host may produce up to 8 MiB', async () => {
+  // The 30 s offer earns too small a read budget for 86 parts (40 + 8*2 + 1 = 57), so this drives the
+  // hourly offer instead: two paid ticks earn 40 + 16 + 120 = 176 reads, room for the output and the polls.
+  const BIG = Buffer.alloc(4 * 1024 * 1024, 7);
+  const h = await testHost({
+    offer: HOURLY,
+    runner: { output: async () => BIG },
+    afterTick: (host, n) => {
+      if (n === 2) exitJob(host, host.store.all()[0]!.id, BIG);
+    },
+  });
+  const d = await door(h, [HOURLY]);
+  try {
+    const c = plainClient(d.base);
+    const r = await runLease(doorHostApi(c, HOURLY_ID), { id: HOURLY_ID, intervalSeconds: HOURLY.intervalSeconds }, JOB, {
+      maxIntervals: 10, now: () => h.clock.t, sleep: h.sleep,
+    });
+    assert.equal(r.lease.state, 'done');
+    assert.equal(r.lease.paidIntervals, 2);
+    assert.deepEqual(r.output, BIG);
+    assert.equal(r.spent, 2n * PRICE, 'spent sums what the paid ticks cost');
   } finally {
     d.close();
     h.close();
