@@ -2273,6 +2273,16 @@ test('GET /openapi.json describes the paid rent route for x402 indexes, with the
       assert.equal(doc.paths[p]![m]!['x-payment-info'], undefined);
     }
     assert.equal(doc.paths['/v1/leases/{leaseId}/ticks'], undefined, 'the tick route is in the guidance, not probed: it needs a live lease');
+    for (const [p, m] of [['/v1/grants', 'post'], ['/v1/grants', 'get'], ['/v1/grants/{id}', 'get']] as const) {
+      assert.deepEqual(doc.paths[p]![m]!.security, [], `${m} ${p} is public`);
+      assert.equal(doc.paths[p]![m]!['x-payment-info'], undefined);
+    }
+    const pitch = doc.paths['/v1/grants']!.post!;
+    assert.ok(pitch.requestBody);
+    assert.ok(pitch.responses['201'] && pitch.responses['400'] && pitch.responses['409'] && pitch.responses['429'] && pitch.responses['503']);
+    assert.ok(doc.paths['/v1/grants']!.get!.responses['200']);
+    const getGrant = doc.paths['/v1/grants/{id}']!.get!;
+    assert.ok(getGrant.responses['200'] && getGrant.responses['403'] && getGrant.responses['404']);
     for (const m of ['get', 'post'] as const) {
       const op = doc.paths['/v1/leases/{leaseId}/receipt']![m]!;
       assert.deepEqual(op.security, [], `${m} receipt is public`);

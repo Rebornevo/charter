@@ -56,6 +56,28 @@ const signedReceipt = {
   },
 };
 const leaseIdParam = { name: 'leaseId', in: 'path', required: true, schema: { type: 'string', pattern: '^[0-9a-f]{32}$' } };
+const grantIdParam = { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^[0-9a-f]{32}$' } };
+const grantTokenParam = { name: 'x-grant-token', in: 'header', required: false, schema: { type: 'string' }, description: 'The grantToken from pitching: the owner view, with the full lease id.' };
+/** What anyone may see of a grant (src/door/grants.ts `publicView`): no pitch, no keys, no home id, the lease id cut to 8. */
+const grantView = {
+  type: 'object',
+  required: ['grantId', 'state', 'name', 'image', 'createdAt', 'paidHours', 'renewedByGrantee', 'updatedAt'],
+  properties: {
+    grantId: { type: 'string' },
+    state: { type: 'string', enum: ['queued', 'declined', 'approved_waiting', 'active', 'completed', 'ended_early', 'stopped', 'expired'] },
+    name: { type: 'string', description: 'The pitch\'s name, 1 to 80 characters.' },
+    link: { type: 'string', description: 'An https URL the pitch named, at most 200 characters.' },
+    image: { type: 'string', enum: ['charter-home', 'charter-hermes'] },
+    createdAt: { type: 'integer', description: 'Epoch ms the pitch was made.' },
+    decidedAt: { type: 'integer', description: 'Epoch ms the fund decided, when it has.' },
+    summary: { type: 'string', description: 'The fund\'s one-line summary, when it decided.' },
+    reason: { type: 'string', description: 'Why the fund decided as it did, when it decided.' },
+    leaseId: { type: 'string', description: 'The first 8 characters of the home\'s lease id, when the grant has one; the full id with x-grant-token.' },
+    paidHours: { type: 'integer' },
+    renewedByGrantee: { type: 'boolean' },
+    updatedAt: { type: 'integer', description: 'Epoch ms the grant last changed.' },
+  },
+};
 
 /**
  * The door's OpenAPI document, as x402scan reads it (x402scan.com/discovery/spec.md): the paid rent route with
@@ -179,6 +201,114 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
             '202': json({ type: 'object', properties: { hostId: { type: 'string' }, state: { type: 'string' } }, required: ['hostId', 'state'] }, 'Registered; listed once a probe passes.'),
             '400': error('bad_url, or bad_offer with a reason: open and status reads must be free, the tick at most the door\'s maximum, payTo an address, url the registered one.'),
             '429': error('rate_limited: 10 registrations an hour per IP, 1 per URL.'),
+          },
+        },
+      },
+      '/v1/grants': {
+        post: {
+          operationId: 'pitchGrant',
+          summary: 'Pitch a use for a free home: the fund pays 30 days of it when it approves',
+          tags: ['Grants'],
+          security: [],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string', description: '1 to 80 characters.' },
+                    pitch: { type: 'string', description: 'What the home is for, 1 to 2000 characters.' },
+                    sshKeys: { type: 'array', items: { type: 'string' }, description: 'The home\'s SSH public keys, 1 to 8.' },
+                    image: { type: 'string', enum: ['charter-home', 'charter-hermes'], description: 'charter-home when left out.' },
+                    link: { type: 'string', description: 'An optional https URL, at most 200 characters.' },
+                  },
+                  required: ['name', 'pitch', 'sshKeys'],
+                },
+              },
+            },
+          },
+          responses: {
+            '201': json(
+              {
+                type: 'object',
+                properties: {
+                  grantId: { type: 'string' },
+                  grantToken: { type: 'string', description: 'Keep it: it reads the owner view of the grant.' },
+                  state: { type: 'string' },
+                  next: { type: 'string', description: 'The path to read it: /v1/grants/<id>.' },
+                },
+                required: ['grantId', 'grantToken', 'state', 'next'],
+              },
+              'Pitched; the grant is queued for the fund to decide.',
+            ),
+            '400': error('The body is not a valid pitch.'),
+            '409': error('already_granted: this home already has a grant.'),
+            '429': error('rate_limited'),
+            '503': error('fund_closed: the fund is not taking pitches, or full: its queue is full.'),
+          },
+        },
+        get: {
+          operationId: 'listGrants',
+          summary: 'Every grant decision, newest first, and the fund: its balance, the grants left, whether it is open',
+          tags: ['Grants'],
+          security: [],
+          responses: {
+            '200': json(
+              {
+                type: 'object',
+                properties: {
+                  grants: { type: 'array', items: grantView, description: 'At most 200, newest first.' },
+                  fund: {
+                    type: ['object', 'null'],
+                    description: 'Null until the fund has reported.',
+                    properties: {
+                      address: { type: 'string' },
+                      balanceMicro: { type: 'string' },
+                      grantsLeft: { type: 'integer', description: '0 whenever the fund is not open.' },
+                      open: { type: 'boolean' },
+                    },
+                  },
+                },
+                required: ['grants', 'fund'],
+              },
+              'The grants and the fund\'s last report.',
+            ),
+          },
+        },
+      },
+      '/v1/grants/{id}': {
+        get: {
+          operationId: 'getGrant',
+          summary: 'A grant: its state and decision. With x-grant-token, the owner view, with the full lease id',
+          tags: ['Grants'],
+          security: [],
+          parameters: [grantIdParam, grantTokenParam],
+          responses: {
+            '200': json(
+              {
+                type: 'object',
+                properties: {
+                  ...grantView.properties,
+                  leaseId: { type: 'string', description: 'The home\'s full lease id with x-grant-token, its first 8 characters without.' },
+                  keepHome: {
+                    type: 'object',
+                    description: 'In the last 48 hours of a paid grant, with x-grant-token: a monthly allowance your person can approve to keep the home paid after the grant ends.',
+                    properties: {
+                      allowanceId: { type: 'string' },
+                      ownerToken: { type: 'string' },
+                      approveUrl: { type: 'string' },
+                      state: { type: 'string' },
+                      message: { type: 'string' },
+                    },
+                  },
+                },
+                required: ['grantId', 'state', 'name', 'image', 'createdAt', 'paidHours', 'renewedByGrantee', 'updatedAt'],
+              },
+              'The grant, public without a token, owner with one.',
+            ),
+            '403': error('bad_token: the x-grant-token does not match this grant.'),
+            '404': error('not_found'),
           },
         },
       },
