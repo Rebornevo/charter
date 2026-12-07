@@ -60,7 +60,7 @@ one (a paid python job that hashes a nonce) before it lists it, and pays each ho
 `CHARTER_DATA_DIR`. `charter-door hosts drop <hostId>` drops a host for good (re-registering does not bring it
 back); the running door picks it up and withdraws the host's channels once no lease ticks on it. It reads only
 `CHARTER_DATA_DIR`.
-`charter-door x402 status | claim | settle | refund` lists renters' batch-settlement channels, claims and settles their vouchers to the door payer address, settles what earlier claims (refunds included) left unsettled, or refunds idle channels, now. The door does the same on a 10 min timer: it claims channels idle 10 min or whose payer asked to withdraw (their vouchers are refused as `channel_withdrawing`), refunds idle channels' unspent balance, and settles after every refund round. Safe beside a running door.
+`charter-door x402 status | claim | settle | refund` lists renters' batch-settlement channels, claims and settles their vouchers to the door payer address, settles what earlier claims (refunds included) left unsettled, or refunds idle channels, now. The door does the same on a 10 min timer: it claims channels idle for twice the longest lease interval (2 h on an hourly offer), or whose payer asked to withdraw (their vouchers are refused as `channel_withdrawing`), refunds idle channels' unspent balance, and settles after every refund round. Safe beside a running door.
 
 | variable | required | default | what it is |
 | --- | --- | --- | --- |
