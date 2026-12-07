@@ -514,14 +514,19 @@ class One {
 
     const lapsedOut = this.e.lapsedSince !== undefined && this.t - this.e.lapsedSince > LAPSE_END_MS;
     if ((this.e.nextReadAt ?? 0) > this.t && !lapsedOut) return;
+    // A failed read backs off the next *attempt* even once lapsed: the lapsed-out bypass above exists so a
+    // closed lease is re-read until it finishes, but a dead door host must not be re-read every 60s cycle.
+    if ((this.e.nextReadAttemptAt ?? 0) > this.t) return;
     const leaseId = h.leaseId;
     let lease: Record<string, any>;
     let body: Record<string, any>;
     try {
       ({ lease, body } = await this.readLease(leaseId));
     } catch (e) {
+      this.e.nextReadAttemptAt = this.t + BACKOFF_MS;
       return this.backOff('lease', `reading lease ${short(leaseId)} failed (${errText(e)}); trying again in 5 minutes`);
     }
+    delete this.e.nextReadAttemptAt;
     const interval = isObj(body.offer) && Number.isSafeInteger(body.offer.intervalSeconds) && body.offer.intervalSeconds > 0 ? (body.offer.intervalSeconds as number) : 3600;
     const tick = isObj(body.offer) ? billablePrice(body.offer.tickPrice) : undefined;
     // Never more an hour than the price the person saw when they approved.

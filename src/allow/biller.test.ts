@@ -414,6 +414,24 @@ test('a lease read that fails is backed off, not retried every cycle', async () 
   assert.equal(r.door.tickPays().length, 0, 'no tick paid without a lease read');
 });
 
+test('a lapsed-out lease read that fails is backed off, not retried every cycle', async () => {
+  const r = rig();
+  const { id, leaseId } = r.door.home();
+  const reads = () => r.door.gets.filter((g) => g.includes(leaseId)).length;
+  r.door.onGet = (path) => (path.includes(leaseId) ? { status: 502, body: { error: 'bad_gateway' } } : undefined);
+  // The lease was seen closed more than LAPSE_END_MS ago, so the lapsed-out bypass would re-read every cycle.
+  r.state.entries[id] = { allowanceId: id, creditMicro: '14000', lapsedSince: T0 - LAPSE_END_MS - 60_000 };
+  await r.run();
+  assert.equal(reads(), 1);
+  assert.equal(r.state.entries[id]?.nextReadAttemptAt, r.clock.t + 5 * 60_000, 'a failed lapsed-out read backs off the next attempt for five minutes');
+  for (let m = 1; m <= 10; m++) {
+    r.clock.t += 60_000;
+    await r.run();
+  }
+  assert.ok(reads() <= 3, `read ${reads()} times in ten cycles`);
+  assert.equal(r.door.tickPays().length, 0, 'no tick paid without a lease read');
+});
+
 test('does not pay while a grant is live', async () => {
   const r = rig();
   const { homeId } = r.door.home();
