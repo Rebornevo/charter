@@ -702,6 +702,37 @@ test('I4: leasesTicking: an unstopped lease on the host with a host tick within 
   assert.equal(leasesTicking([lease({ lastTickAt: NOW - 1000 })], 'cd'.repeat(32), NOW), false, 'another host');
 });
 
+test('I4: leasesTicking caps a poisoned pre-bound interval at one day', () => {
+  const NOW = T0 + DAY;
+  const lease = (over: Partial<DoorLease>): DoorLease => ({
+    leaseId: 'a'.repeat(32), offerId: `${OFFER.hostId}:o1`, ticksPaidByRenter: 1, ticksPaidToHost: 1, losses: 0n, stopped: false,
+    createdAt: T0, nextIndex: 1, hostReads: 0, offer: snapshotOffer({ ...OFFER, intervalSeconds: 1_000_000_000 }), ...over,
+  });
+  // A snapshot written before MAX_INTERVAL_SECONDS existed: the capped window is two days, not ~63 years.
+  assert.equal(leasesTicking([lease({ lastTickAt: NOW - 3 * DAY })], OFFER.hostId, NOW), false, 'poisoned interval must not stretch the window past two days');
+  assert.equal(leasesTicking([lease({ lastTickAt: NOW - DAY })], OFFER.hostId, NOW), true, 'a tick a day ago is still inside the capped window');
+  assert.equal(leasesTicking([lease({ lastTickAt: NOW - 1000 })], OFFER.hostId, NOW), true, 'a recent tick still counts');
+});
+
+test('I4: the reaper withdraws a dropped host under a poisoned lease whose last tick is past the capped window', async () => {
+  const { reg } = registry();
+  const f = fakeChannels();
+  const dropped = withRecord(reg, 'dropped', 1, 0);
+  for (let i = 1; i <= 3; i++) reg.probeResult(dropped, false, T0 + i * DAY);
+  assert.equal(reg.get(dropped)!.state, 'dropped');
+  const c = f.open(dropped, 100_000n, 7000n);
+  f.clock.t = T0 + 10 * DAY;
+  const poisoned: DoorLease = {
+    leaseId: 'a'.repeat(32), offerId: `${dropped}:o1`, ticksPaidByRenter: 1, ticksPaidToHost: 1, losses: 0n, stopped: false,
+    createdAt: T0, nextIndex: 1, hostReads: 0, offer: snapshotOffer({ ...OFFER, hostId: dropped, intervalSeconds: 1_000_000_000 }),
+    lastTickAt: f.clock.t - 3 * DAY,
+  };
+  const ticking = leasesTicking([poisoned], dropped, f.clock.t) ? new Set([dropped]) : new Set<string>();
+  const r = reaperFor(reg, f, new Map([[dropped, f.clock.t - 3 * DAY]]), new Map(), ticking);
+  await r.run();
+  assert.deepEqual(f.writes, [`initiate ${c} 93000`], 'a dropped host is due once the poisoned lease stops counting as ticking');
+});
+
 test('M1: a reaper log never carries the RPC URL an error names', async () => {
   const { reg } = registry();
   const f = fakeChannels();
