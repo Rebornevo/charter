@@ -1,0 +1,22 @@
+{
+  "name": "charter-example-self-paying-seller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Example: an x402 service in a Charter home that pays its own rent (drew-dot-com/charter#152)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test seller.test.mjs",
+    "breakeven": "node breakeven.mjs"
+  },
+  "dependencies": {
+    "@x402/core": "^2.28.0",
+    "@x402/evm": "^2.28.0",
+    "@x402/fetch": "^2.28.0",
+    "viem": "^2.57.7"
+  }
+}
