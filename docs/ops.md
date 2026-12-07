@@ -307,7 +307,7 @@ Nightly at 03:40 Air local, `charter-backup-pull.sh` on the Air pulls `/root/cha
 `~/charter-backups/door-data-<UTC stamp>.tgz` (the ledger and its `.payments`, `.unpaid`, `.unblocks`
 sidecars, `hosts.json`, `capital.json`, `host-channels/`, `x402-channels/`, `output/`, and from the TOON era
 `channels.json` and `channels.peers.json`; never `secrets/`), checks that
-the tarball lists `data/channels.json`, and deletes tarballs older than 30 days. Zero cost, no account.
+the tarball lists `data/door-ledger.json`, and deletes tarballs older than 30 days. Zero cost, no account.
 The same tarball carries the grant fund's `data/state.json` and `data/stops.json` (under
 `charter-fund/data/`, only when they exist; never the fund's `secrets/`), and `pull.log` says `fund state.json
 included` or `no fund state` on each run. `charter-backup-stream.sh` on the box is what adds them, so after
