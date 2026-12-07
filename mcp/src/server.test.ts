@@ -281,6 +281,25 @@ test('the free tools never send a POST', async () => {
   assert.deepEqual(d.seen.signed, []);
 });
 
+test('charter_lease still returns the lease when its output cannot be read', async () => {
+  const d = door({ '/v1/offers': [OFFER], ...done('4\n') });
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes(`/v1/leases/${ID}/output/0`)) {
+      return new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429 });
+    }
+    return d.fetchFn(input, init);
+  }) as typeof fetch;
+  const { call } = await connect(options(), fetchFn);
+  const r = await call('charter_lease', { leaseId: ID });
+  assert.equal(r.isError, false, r.text);
+  const out = JSON.parse(r.text);
+  assert.equal(out.lease.state, 'done');
+  assert.equal(out.output, undefined);
+  assert.match(out.outputError, /429/);
+  assert.match(out.next, /Call charter_lease again/);
+});
+
 test('the spend book reserves within the cap as one step and survives a restart', () => {
   const o = options();
   const a = fileSpendBook(o.spendFile, 20_000n);
