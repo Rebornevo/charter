@@ -131,6 +131,27 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
           responses: { '200': json({ type: 'array', items: { type: 'object' } }) },
         },
       },
+      '/v1/door': {
+        get: {
+          operationId: 'getDoor',
+          summary: 'Where payments go: the payee, the network, and the receipt signer, so a payment request naming any other payee can be refused',
+          tags: ['Compute'],
+          security: [],
+          responses: {
+            '200': json({
+              type: 'object',
+              properties: {
+                payTo: { type: 'string', description: 'The 0x address on Base payments go to.' },
+                network: { type: 'string', description: 'The network payments settle on: eip155:8453 (Base).' },
+                payer: { type: 'string', description: 'The door\'s own payer address, when the door pays hosts itself.' },
+                receiptSigner: { type: 'string', description: 'The address that signs receipts; absent when the door signs none.' },
+                referral: { type: 'object', properties: { bps: { type: 'integer' }, how: { type: 'string' } }, description: 'How to name a referral that earns a share of every hour paid.' },
+              },
+              required: ['payTo', 'network'],
+            }),
+          },
+        },
+      },
       '/v1/referrals/{address}': {
         get: {
           operationId: 'getReferral',
@@ -190,6 +211,31 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
           security: [],
           requestBody: { required: true, content: { 'application/json': { schema: { ...RENT_BODY, required: ['offerId'] } } } },
           responses: { '200': json({ type: 'object', properties: { leaseId: { type: 'string' }, state: { type: 'string' }, referral: { type: 'string', description: 'The address earning a share of this lease, when one is.' } } }) },
+        },
+      },
+      '/v1/recent': {
+        get: {
+          operationId: 'listRecentLeases',
+          summary: 'The 12 newest leases a renter paid for, newest first, with a short id',
+          tags: ['Compute'],
+          security: [],
+          responses: {
+            '200': json({
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string', description: 'The first 8 hex of the lease id; the full id reads the lease.' },
+                  createdAt: { type: 'integer', description: 'Epoch ms the lease opened.' },
+                  ticks: { type: 'integer', description: 'Intervals the renter paid for.' },
+                  payer: { type: 'string', description: 'The wallet that paid; absent when the grant fund or an allowance paid.' },
+                  state: { type: 'string', description: 'The state the door last saw.' },
+                  landing: { type: 'string', description: 'The landing the door last saw, when it saw one.' },
+                },
+                required: ['id', 'createdAt', 'ticks'],
+              },
+            }),
+          },
         },
       },
       '/v1/leases/{leaseId}': {
