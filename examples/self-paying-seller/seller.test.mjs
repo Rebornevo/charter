@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSeller, NETWORK, protectedRoutes, sellerAddress, keyFile } from "./server.mjs";
-import { buy } from "./buyer.mjs";
+import { accountFromArgs, buy } from "./buyer.mjs";
 import { breakEvenCallsPerHour, rentPerHourFromOffer, units, cheapestHttpHomeOffer, breakEvenTable } from "./breakeven.mjs";
 
 const PAY_TO = privateKeyToAccount(`0x${"11".repeat(32)}`).address;
@@ -72,6 +72,17 @@ test("sellerAddress derives the address from the key file and never needs the ke
   const bad = join(tmpdir(), `seller-bad-key-${process.pid}`);
   await writeFile(bad, "not a key\n");
   await assert.rejects(sellerAddress({ CHARTER_X402_KEY_FILE: bad }), /must hold one private key/);
+});
+
+test("buyer --key-file takes the space form the docs write", async () => {
+  const file = join(await mkdtemp(join(tmpdir(), "buyer-key-")), "buyer.key");
+  await writeFile(file, `0x${"22".repeat(32)}\n`, { mode: 0o400 });
+  const url = "http://127.0.0.1:8080/v1/hello";
+  assert.equal((await accountFromArgs([url, "--key-file", file], {})).address, BUYER.address);
+  assert.equal((await accountFromArgs([url, `--key-file=${file}`], {})).address, BUYER.address);
+  assert.equal((await accountFromArgs([url, `--key=0x${"22".repeat(32)}`], {})).address, BUYER.address);
+  await assert.rejects(accountFromArgs([url], {}), /needs a wallet/);
+  await assert.rejects(accountFromArgs([url, "--key-file"], {}), /needs a wallet/);
 });
 
 test("a facilitator without the network fails at startup", async () => {
