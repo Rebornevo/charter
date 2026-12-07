@@ -356,7 +356,7 @@ export async function output(d: Pick<Deps, 'get'>, leaseId: string, parts: numbe
   return out;
 }
 
-/** How long one status read is given to answer before the wait gives up on it, in steps: the clock here is the injected one, so a single sleep to the deadline would let a fast read lose the race in tests, where a sleep resolves at once. */
+/** How long one status read is given to answer before the wait gives up on it, in steps: the clock here is the injected one, so a single sleep to the deadline would let a fast read lose the race in tests, where a sleep resolves at once. The last step is shortened to land exactly on the deadline instead of up to one step past it. */
 const READ_POLL_MS = 50;
 
 /**
@@ -370,7 +370,7 @@ async function leaseBefore(d: Deps, leaseId: string, deadline: number): Promise<
     const settled = await Promise.race([read.then(
       () => true,
       () => true,
-    ), d.sleep(READ_POLL_MS).then(() => false)]);
+    ), d.sleep(Math.min(READ_POLL_MS, Math.max(0, deadline - d.now()))).then(() => false)]);
     if (settled) return (await read).view;
     if (d.now() >= deadline) return undefined;
   }

@@ -327,11 +327,37 @@ test('a slow status read does not push runJob past its wait', async () => {
   d = fake({ '/v1/offers': offers, [`/v1/leases/${ID}`]: slow }, rentOk);
   const start = d.now();
   const r = await runJob(d, { python: { script: 'x' } }, 40);
-  assert.ok(d.now() - start <= 40_000 + POLL_MS, `runJob took ${d.now() - start} ms of fake time`);
+  assert.ok(d.now() - start <= 40_000, `runJob took ${d.now() - start} ms of fake time`);
   assert.equal(
     d.gets.filter((p) => p === `/v1/leases/${ID}`).length,
     1,
     'only one status read starts before the wait ends',
+  );
+  assert.equal(r.lease.leaseId, ID);
+  assert.match(r.next!, /charter_lease/);
+  assert.equal(d.paid.length, 1);
+});
+
+test('a status read that never answers still ends runJob at its wait, not a poll past it', async () => {
+  let d: Fake;
+  let reads = 0;
+  const readsLease = async () => {
+    reads++;
+    if (reads === 1) {
+      // Answers 'running' after an odd delay, so the poll grid no longer lines up with the deadline.
+      await d.sleep(4_999);
+      return { status: 200, body: { lease: { state: 'running', paidIntervals: 1 } } };
+    }
+    return new Promise<Answer>(() => {});
+  };
+  d = fake({ '/v1/offers': offers, [`/v1/leases/${ID}`]: readsLease }, rentOk);
+  const start = d.now();
+  const r = await runJob(d, { python: { script: 'x' } }, 40);
+  assert.ok(d.now() - start <= 40_000, `runJob took ${d.now() - start} ms of fake time`);
+  assert.equal(
+    d.gets.filter((p) => p === `/v1/leases/${ID}`).length,
+    2,
+    'two status reads start before the wait ends',
   );
   assert.equal(r.lease.leaseId, ID);
   assert.match(r.next!, /charter_lease/);
