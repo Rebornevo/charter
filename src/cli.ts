@@ -151,6 +151,8 @@ function printResult(d: CliDeps, r: RunLeaseResult, json: boolean | undefined): 
         state: r.lease.state,
         paidIntervals: r.lease.paidIntervals,
         spent: r.spent.toString(),
+        ...(r.lease.closedReason ? { closedReason: r.lease.closedReason } : {}),
+        ...(r.error ? { error: r.error } : {}),
         ...(output !== undefined ? { output } : {}),
       }),
     );
@@ -363,6 +365,7 @@ async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<numb
         ...(lease.paidThrough !== undefined ? { paidThrough: lease.paidThrough } : {}),
         ...(lease.closedReason ? { closedReason: lease.closedReason } : {}),
         ...(offer ? { offerId: offer.offerId } : {}),
+        ...(lease.access ? { access: lease.access } : {}),
       }),
     );
     return 0;
