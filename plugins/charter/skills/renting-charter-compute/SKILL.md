@@ -201,8 +201,8 @@ price does not change. It applies only when `GET /v1/door` answers a `referral` 
 10%).
 
 - Add `"referral": "<0x address on Base>"` to the body of `POST /v1/rent` or `POST /v1/leases`. A
-  mixed-case address must match its checksum. The `charter` CLI does not take it; the `charter-mcp` tools
-  do.
+  mixed-case address must match its checksum. The `charter` CLI takes it as `rent --referral <address>`;
+  the `charter-mcp` tools take it too.
 - An offer that carries `referralShare` (micro-USDC an hour) earns it; one without it earns nothing.
 - It is paid daily, as one USDC transfer on Base, once an address is owed 0.10 USDC (100000). Nothing to
   claim. Check `GET /v1/referrals/<address>` (free): `earned`, `paid`, `owed`, `held` and `payouts` with
