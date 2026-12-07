@@ -197,6 +197,9 @@ function refusal(what: string, r: Answer): Error {
   const why =
     r.status === 402
       ? `the wallet's payment was turned down${r.reason ? ` (${r.reason})` : ''}. Most often the wallet holds too little USDC on Base: call charter_wallet for the balance and the address to fund`
+      : error === 'busy' && r.status === 409
+        ? // The door's own guard: one rent per wallet and one payment per lease at a time (src/door/server.ts).
+          'another payment from this wallet (a rent, or a payment on this lease) is still in flight (busy). Wait for it to answer, then try again'
       : error === 'busy'
         ? 'the machine is busy (every slot is taken). Try again in a few minutes'
         : error === 'bad_referral'
