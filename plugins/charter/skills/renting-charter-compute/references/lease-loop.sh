@@ -60,6 +60,16 @@ else
   exit 2
 fi
 
+# A referral in the body earns a share of every hour this lease pays for: forward it, or the
+# lease pays with no referrer — and a home cannot be given one after its first paid hour.
+# The CLI validates the checksum and refuses the zero address; the shape is checked here so a
+# malformed one fails like the other body errors (exit 2, before anything is paid).
+referral=$(jq -r '.referral // empty' "$body")
+if [[ -n $referral ]]; then
+  [[ $referral =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "body.json: referral must be a 0x address" >&2; exit 2; }
+  args+=(--referral "$referral")
+fi
+
 # Not exec: the EXIT trap removes the script or key file written above. Under set -e a failing
 # charter ends this script with its own exit code.
 charter "${args[@]}"

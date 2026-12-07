@@ -63,6 +63,10 @@ const MALFORMED = [
     /must hold exactly one of python, urls, home/],
   ['a URL holding a comma', '{"urls":["https://a.example/x,y"]}', /a URL contains a comma/],
   ['no job at all', '{}', /must hold one of python, urls, home/],
+  ['referral that is not an address', '{"python":{"script":"print(1)"},"referral":"not-an-address"}',
+    /referral must be a 0x address/],
+  ['referral that is a number', '{"python":{"script":"print(1)"},"referral":42}',
+    /referral must be a 0x address/],
 ];
 
 test('lease-loop: malformed bodies fail with exit 2 and never reach the CLI', async (t) => {
@@ -106,4 +110,17 @@ test('lease-loop: well-formed bodies reach the CLI with the right argv', async (
   const home = await run(`{"home":{"sshKeys":["${KEY}"],"image":"charter-hermes"}}`);
   assert.equal(home.code, 0, `home: expected exit 0, got ${home.code} (stderr: ${home.err})`);
   assert.match(home.calls, /rent --max-intervals 1 --json --home \S+\/keys\.pub --image charter-hermes/);
+  assert.doesNotMatch(home.calls, /--referral/, 'no referral in the body, none forwarded');
+});
+
+test('lease-loop: a referral in the body is forwarded as rent --referral', async (t) => {
+  const { run } = await setup(t);
+  const ref = '0xbD87E8Ff0691f0A924e5ce2A06821db818B62385';
+  const py = await run(`{"python":{"script":"print(4)"},"referral":"${ref}"}`);
+  assert.equal(py.code, 0, `python with referral: expected exit 0, got ${py.code} (stderr: ${py.err})`);
+  assert.match(py.calls, new RegExp(`rent --max-intervals 1 --json --python \\S+/job\\.py --referral ${ref}`));
+
+  const home = await run(`{"home":{"sshKeys":["${KEY}"]},"referral":"${ref}"}`);
+  assert.equal(home.code, 0, `home with referral: expected exit 0, got ${home.code} (stderr: ${home.err})`);
+  assert.match(home.calls, new RegExp(`rent --max-intervals 1 --json --home \\S+/keys\\.pub --referral ${ref}`));
 });
