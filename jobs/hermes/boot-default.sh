@@ -81,8 +81,10 @@ gateway_pid=''
 # Stopping this script stops what it started, so the next run starts clean.
 stop() {
   set +e
-  if [ -n "$gateway_pid" ]; then kill "$gateway_pid" 2>/dev/null; fi
-  if [ -n "$renew_pid" ]; then pkill -P "$renew_pid" 2>/dev/null; kill "$renew_pid" 2>/dev/null; fi
+  # Wait for what was started to actually be gone before the lock goes: a gateway that is still
+  # shutting down when the next boot starts would poll the same bot token as the new one.
+  if [ -n "$gateway_pid" ]; then stop_pid "$gateway_pid" "$gateway_re"; fi
+  if [ -n "$renew_pid" ]; then pkill -P "$renew_pid" 2>/dev/null; stop_pid "$renew_pid" "$boot_re"; fi
   if [ "$(pid_in "$c/boot.pid")" = "$$" ]; then rm -f "$c/boot.pid"; fi
   rm -rf "$lock"
 }
