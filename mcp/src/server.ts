@@ -422,11 +422,18 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
         } catch (e) {
           // A finished lease's status is free and kept for good, but reading its output spends budget
           // and can fail (429 once the budget is spent, 502 once the host is gone): keep the lease,
-          // as runJob does, so the agent can retry the free read instead of losing the lease.
+          // as runJob does, so the agent can retry the free read instead of losing the lease. The
+          // limit errors from output() are deterministic instead — the lease names more parts than
+          // are ever read, or its output is over the readable size — so calling charter_lease again
+          // returns the same error every time; do not advise a retry for those.
+          const msg = (e as Error).message;
+          const limit = /at most \d+ are read|over \d+ bytes; not read further/.test(msg);
           return {
             lease: view,
-            outputError: (e as Error).message,
-            next: `The lease finished but its output could not be read (${(e as Error).message}). Call charter_lease again; it costs nothing.`,
+            outputError: msg,
+            next: limit
+              ? `The lease finished but its output cannot be read (${msg}). Do not retry: the output exceeds what charter_lease ever reads.`
+              : `The lease finished but its output could not be read (${msg}). Call charter_lease again; it costs nothing.`,
           };
         }
       }
