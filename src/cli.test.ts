@@ -252,6 +252,32 @@ test('status --json on a home lease reports how to reach it', async () => {
   assert.deepEqual(j.access, access);
 });
 
+test('status --json omits access the text path would refuse to print', async () => {
+  const clock = { t: 1_000_000 };
+  const bad: unknown[] = [
+    {},
+    { ssh: { host: '-oProxyCommand=x', port: 22, user: 'tenant' } },
+    { ssh: { host: '203.0.113.7', port: 2222, user: 'root' } },
+    { ssh: { host: '203.0.113.7', port: 0, user: 'tenant' } },
+    { ssh: { host: '203.0.113.7', port: 70000, user: 'tenant' } },
+  ];
+  for (const access of bad) {
+    const door = fakeDoor({ paidIntervals: 2, clock, access });
+    const r = await cli(['status', LEASE, '--json'], {}, door, clock);
+    assert.equal(r.code, 0, r.err);
+    assert.equal('access' in JSON.parse(r.out), false, JSON.stringify(access));
+  }
+});
+
+test('status --json reports only the validated ssh fields', async () => {
+  const clock = { t: 1_000_000 };
+  const access = { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant', extra: 'junk' }, onion: { host: 'x.onion', port: 22, user: 'tenant' } };
+  const door = fakeDoor({ paidIntervals: 2, clock, access });
+  const r = await cli(['status', LEASE, '--json'], {}, door, clock);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(JSON.parse(r.out).access, { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant' } });
+});
+
 const REF = `0x${'1a'.repeat(20)}`;
 /** The door's answer for REF: 3 hours, 2100 earned, 1000 paid, payouts held, two payouts. */
 const REF_ANSWER = {
