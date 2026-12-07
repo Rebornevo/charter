@@ -204,7 +204,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const rentPerHour = Number(process.env.SELLER_RENT_PER_HOUR ?? DEFAULT_RENT_PER_HOUR);
   const payTo = await sellerAddress();
   const seller = await createSeller({ payTo, price: process.env.SELLER_PRICE, rentPerHour, facilitatorUrl: process.env.SELLER_FACILITATOR });
-  const { port: bound } = seller.listen(port);
+  const { port: bound } = await seller.listen(port);
   const s = await seller.status();
   console.log(`self-paying-seller on :${bound}, paid calls go to ${payTo} (${s.price} per call; rent ${rentPerHour}/h = ${s.breakEvenCallsPerHour} calls/h)`);
 }

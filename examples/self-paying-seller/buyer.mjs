@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Buy one call from a self-paying seller with an outside wallet.
 //
-//   node buyer.mjs https://<home>.homes.charter.dev/v1/hello --key-file ~/buyer.key
+//   node buyer.mjs <access.http.url from the lease status>/v1/hello --key-file ~/buyer.key
 //   node buyer.mjs http://127.0.0.1:8080/v1/hello --key=$BUYER_PRIVATE_KEY
 //
 // The key file holds one private key (0x + 64 hex). It is read to sign and never printed.

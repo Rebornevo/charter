@@ -102,7 +102,7 @@ after(async () => {
 test("no payment: 402 with a v2 price list in PAYMENT-REQUIRED", async () => {
   const res = await fetch(`${base}/v1/hello`);
   assert.equal(res.status, 402);
-  assert.deepEqual(await res.json(), {}); // v2: the price list travels in the header, not the body
+  await res.text(); // v2: the price list travels in the header; the body is {} or a short error, depending on the @x402/core version
   const header = res.headers.get("payment-required");
   assert.ok(header, "PAYMENT-REQUIRED header");
   const body = JSON.parse(Buffer.from(header, "base64").toString());

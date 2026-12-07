@@ -25,7 +25,7 @@ Everything here is MIT (see LICENSE) and lives in `examples/self-paying-seller/`
 
 Rent is the door's `tickPrice` per `intervalSeconds`. On 2026-12-06 `GET https://charterhome.dev/v1/offers`
 listed one offer, `hel1-1`: 1 CPU, 1024 MiB, `intervalSeconds: 3600`, `tickPrice: "12000"` micro-USDC, with
-`home: { http: true, ... }` (the web address this example needs — grant homes have none). That is
+`home: { http: true, ... }` (the web address this example needs; grant homes have none). That is
 **$0.012 per hour**.
 
 ```
@@ -54,7 +54,7 @@ per interval, so the wallet must hold at least one tick when `renew` runs; surpl
 - **Wallet.** `charter-x402 address` creates `~/.charter/x402.key` (0x + 64 hex, mode 0400) if needed and prints its
   address. `server.mjs` derives the same address from that file (`SELLER_PAY_TO` overrides it) and quotes it as
   `payTo`. The key never leaves the process; nothing here prints it.
-- **Price list.** A request without payment gets `402` with an empty JSON body; the v2 price list travels in the `PAYMENT-REQUIRED`
+- **Price list.** A request without payment gets `402` with a JSON body that is empty or a short error (it depends on the `@x402/core` version); the v2 price list travels in the `PAYMENT-REQUIRED`
   header (base64 JSON: `x402Version: 2`, `resource.url`, `accepts[0]` = exact scheme on `eip155:8453`, asset
   `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, `amount` in base units, `payTo` = the home's wallet).
 - **Payment.** The client signs an EIP-3009 `transferWithAuthorization` to `payTo` and sends it in `PAYMENT-SIGNATURE`.
@@ -84,13 +84,13 @@ charter-x402 address                               # the wallet the seller earns
 ## Buy from outside
 
 ```sh
-node buyer.mjs https://<home>.homes.charter.dev/v1/hello --key-file ~/buyer.key
+node buyer.mjs <access.http.url>/v1/hello --key-file ~/buyer.key   # e.g. https://h<homeId>.homes.37-27-86-235.sslip.io
 # wallet 0x…  /  HTTP 200  /  {"hello":"stranger",...}  /  settlement: { "success": true, "transaction": "0x…", "network": "eip155:8453" }
 ```
 
 The buyer needs USDC on Base; no approval is required. A wallet without funds gets the facilitator's reason back in the
-`402` — for an unfunded buyer it is the `error` field of the base64 `PAYMENT-REQUIRED` header, for a refused settlement it is
-the `errorReason` in `PAYMENT-RESPONSE`; the JSON body stays empty — see "What was checked live".
+`402`. For an unfunded buyer it is the `error` field of the base64 `PAYMENT-REQUIRED` header, for a refused settlement it is
+the `errorReason` in `PAYMENT-RESPONSE`; the JSON body carries no price list; see "What was checked live".
 
 ## Proof trail
 
@@ -102,7 +102,17 @@ A real run leaves three Base mainnet transaction hashes, one per step:
 3. **Self-renewal**: `charter-x402 renew --max-intervals 2` inside the home → `renewed <lease> through <utc> (<tx>)`, where the wallet's only
    income is step 2. Each hash resolves at `https://basescan.org/tx/<hash>`.
 
-## What was checked live (2026-12-06, no funds spent)
+## Proven on Base mainnet (2026-12-06)
+
+Run on hel1 from this example, following the steps above:
+
+| Step | Transaction |
+| --- | --- |
+| 1. Open: lease `b8de7a09`, first hour paid by an outside wallet | [`0x421f65a4…ef6d`](https://basescan.org/tx/0x421f65a4e3503f40348c7388778b35a34174628663bd06a53f74c90e0357ef6d) |
+| 2. Paid call through the home's web address (first of 12 at $0.001) | [`0x3e156fa0…faf9`](https://basescan.org/tx/0x3e156fa08f783340d5d1617dc8f91aba8bf430f2f85f7f77030599e36746faf9) |
+| 3. Self-renewal: 0.012 USDC from the home's wallet, whose only income was the 12 calls, to the door | [`0xbdad9432…c4bc`](https://basescan.org/tx/0xbdad943216e1a34d02e006b4e20aeafe9cdb25f0172b10d07900bf9becffc4bc) |
+
+## What was checked before the live run (2026-12-06)
 
 - `POST https://charterhome.dev/v1/rent` without payment → `402`, empty JSON body, and the base64 `PAYMENT-REQUIRED` header
   decoding to `x402Version: 2`, resource `https://charterhome.dev/v1/rent`, two `exact` accepts on `eip155:8453` at `12000` micro-USDC.
@@ -110,7 +120,6 @@ A real run leaves three Base mainnet transaction hashes, one per step:
 - `GET https://facilitator.payai.network/supported` → `{ x402Version: 2, scheme: "exact", network: "eip155:8453" }` present.
 - `seller.test.mjs` runs the full 402 → sign → verify → settle → `PAYMENT-RESPONSE` round trip against a stub facilitator, including
   the insufficient-funds and settlement-failure branches.
-- Not done here: steps 1–3 above with real USDC (the author's wallets hold none). The commands are ready; the first funded run fills in the hashes.
 
 ## Caveats
 

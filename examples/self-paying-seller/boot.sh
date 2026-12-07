@@ -1,5 +1,5 @@
 #!/bin/sh
-# ~/.charter/boot.sh — Charter homes run this at the start of every paid interval, so the two
+# ~/.charter/boot.sh: a Charter home runs this each time the home starts or restarts, so the two
 # processes that keep this home alive come up by themselves:
 #   1. the seller (server.mjs): earns USDC per call into the wallet behind ~/.charter/x402.key
 #   2. the renewal loop: pays the next interval of rent from that same wallet, at most N times
