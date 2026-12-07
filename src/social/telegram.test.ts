@@ -74,7 +74,11 @@ test('/delete accepts a post id or an x.com status URL', async () => {
   await handleCommand({ text: '/delete 123456', chatId: '42', date: at }, d);
   await handleCommand({ text: '/delete https://x.com/charter/status/789?s=20', chatId: '42', date: at }, d);
   await handleCommand({ text: '/delete https://twitter.com/charter/status/555', chatId: '42', date: at }, d);
-  assert.deepEqual(deleted, ['123456', '789', '555']);
+  // Links copied from X on mobile use a mobile subdomain; they name the same post.
+  await handleCommand({ text: '/delete https://mobile.x.com/charter/status/333', chatId: '42', date: at }, d);
+  await handleCommand({ text: '/delete https://mobile.twitter.com/charter/status/444', chatId: '42', date: at }, d);
+  await handleCommand({ text: '/delete https://m.twitter.com/charter/status/666', chatId: '42', date: at }, d);
+  assert.deepEqual(deleted, ['123456', '789', '555', '333', '444', '666']);
 });
 
 test('/delete with neither answers usage', async () => {
