@@ -515,7 +515,13 @@ class One {
     const lapsedOut = this.e.lapsedSince !== undefined && this.t - this.e.lapsedSince > LAPSE_END_MS;
     if ((this.e.nextReadAt ?? 0) > this.t && !lapsedOut) return;
     const leaseId = h.leaseId;
-    const { lease, body } = await this.readLease(leaseId);
+    let lease: Record<string, any>;
+    let body: Record<string, any>;
+    try {
+      ({ lease, body } = await this.readLease(leaseId));
+    } catch (e) {
+      return this.backOff('lease', `reading lease ${short(leaseId)} failed (${errText(e)}); trying again in 5 minutes`);
+    }
     const interval = isObj(body.offer) && Number.isSafeInteger(body.offer.intervalSeconds) && body.offer.intervalSeconds > 0 ? (body.offer.intervalSeconds as number) : 3600;
     const tick = isObj(body.offer) ? billablePrice(body.offer.tickPrice) : undefined;
     // Never more an hour than the price the person saw when they approved.

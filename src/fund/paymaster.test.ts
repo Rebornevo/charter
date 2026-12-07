@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { ALLOWED_MOVES, type GrantState } from '../door/grants.js';
 import type { Answer, DoorClient } from './door-client.js';
 import type { PitchIn, Verdict } from './judge.js';
-import { commitmentOk, cycle, dayCapOk, grantEligible, HOME_USED_REASON, makeJudgeOne, MAX_JUDGE_TRIES, MAX_TICK_MICRO, tickDue } from './paymaster.js';
+import { commitmentOk, cycle, dayCapOk, grantEligible, BACKOFF_MS, HOME_USED_REASON, makeJudgeOne, MAX_JUDGE_TRIES, MAX_TICK_MICRO, tickDue } from './paymaster.js';
 import { writeFileSync } from 'node:fs';
 import { emptyState, loadState, saveState, type FundState } from './state.js';
 
@@ -576,6 +576,26 @@ test('a lease is read about once an hour, not every cycle', async () => {
   }
   assert.equal(r.door.paid().length, 3);
   assert.ok(reads() <= 4, `read ${reads()} times in two hours`);
+});
+
+test('a lease read that throws is backed off, not retried every cycle', async () => {
+  const r = rig();
+  const { id, leaseId } = await opened(r);
+  const reads = () => r.door.gets.filter((g) => g.includes(leaseId)).length;
+  r.door.onGet = (path) => {
+    if (path.includes(leaseId)) throw new Error('door unreachable');
+    return undefined;
+  };
+  // The first re-read is due 30 minutes after the open; fail it, then run ten 1-minute cycles.
+  r.clock.t += 31 * 60_000;
+  await r.run();
+  assert.equal(reads(), 1);
+  assert.equal(r.state.grants[id]!.nextReadAt, r.clock.t + BACKOFF_MS, 'a failed read backs off like a bad answer');
+  for (let m = 1; m <= 10; m++) {
+    r.clock.t += 60_000;
+    await r.run();
+  }
+  assert.ok(reads() <= 4, `read ${reads()} times in ten cycles`);
 });
 
 test('payTick: 402 backs off and records a problem', async () => {

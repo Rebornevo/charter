@@ -674,7 +674,13 @@ class Pass {
     const leaseId = g.leaseId!;
     if (!ID.test(leaseId)) return this.problem('lease', `grant ${g.grantId} holds a lease id that is not 32 hex characters; not paying it`);
 
-    const r = await this.d.door.get(`/v1/leases/${leaseId}`);
+    let r: Answer;
+    try {
+      r = await this.d.door.get(`/v1/leases/${leaseId}`);
+    } catch (e) {
+      g.nextReadAt = this.t + BACKOFF_MS;
+      return this.problem('lease', `grant ${short(g.grantId)}: reading lease ${short(leaseId)} threw ${errText(e)}; trying again in 5 minutes`);
+    }
     const lease = isObj(r.body) ? r.body.lease : undefined;
     if (r.status !== 200 || !isObj(lease) || !isCount(lease.paidIntervals) || typeof lease.state !== 'string') {
       g.nextReadAt = this.t + BACKOFF_MS;
