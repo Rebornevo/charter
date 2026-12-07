@@ -392,3 +392,20 @@ test('rent without --referral sends no referral field', async () => {
   const open = door.calls.find((c) => c.startsWith('POST /v1/leases'));
   assert.ok(open && !open.includes('referral'), door.calls.join('\n'));
 });
+
+test('status says when the door stopped the lease, though the host still runs it', async () => {
+  const clock = { t: 1_000_000 };
+  const door = fakeDoor({ paidIntervals: 2, clock });
+  const get = door.client.get;
+  door.client.get = async (path) => {
+    const a = await get(path);
+    return path === `/v1/leases/${LEASE}` ? { ...a, body: { ...(a.body as object), stopped: true } } : a;
+  };
+  const text = await cli(['status', LEASE], {}, door, clock);
+  assert.equal(text.code, 0, text.err);
+  assert.match(text.out, /^state running$/m);
+  assert.match(text.out, /^the door stopped this lease: it takes no further payment$/m);
+  const json = await cli(['status', LEASE, '--json'], {}, door, clock);
+  assert.equal(json.code, 0, json.err);
+  assert.equal(JSON.parse(json.out).stopped, true);
+});
