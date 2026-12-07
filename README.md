@@ -282,7 +282,8 @@ top for renters.
    - `CHARTER_TICK_PRICE` sets your price for an hour. Leave `CHARTER_INTERVAL_SECONDS` at 3600: the door
      lists only a host whose tick is one hour. A probe pays at most 0.02 USDC a tick, so a host priced above
      that is never listed.
-4. **Start**: copy `deploy/host/charter-host.service` to `~/.config/systemd/user/`, then
+4. **Start**: `mkdir -p ~/.config/systemd/user && cp deploy/host/charter-host.service ~/.config/systemd/user/`
+   (a new user has no such folder), then
    `systemctl --user daemon-reload && systemctl --user enable --now charter-host`.
    The host registers itself with the door (`POST /v1/hosts`) at boot, again every minute until accepted,
    and whenever its free home slots change. `charter-host offer --print` shows what it serves.

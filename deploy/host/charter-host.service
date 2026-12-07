@@ -1,5 +1,5 @@
 # systemd --user unit for charter-host, as the host user (install-host.sh makes `charter`, with linger on).
-# Install: cp to ~/.config/systemd/user/, then
+# Install: mkdir -p ~/.config/systemd/user (a new user has none), cp this there, then
 #   systemctl --user daemon-reload && systemctl --user enable --now charter-host
 # Caddy (install-host.sh with HOST_NAME) must serve CHARTER_HOST_URL in front of CHARTER_HOST_PORT.
 # At start the host registers itself with CHARTER_DOOR_URL (README.md, "Run a host").
