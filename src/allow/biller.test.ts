@@ -664,6 +664,26 @@ test('re-opens a closed home on its own offer only', async () => {
   assert.deepEqual(JSON.parse(r.door.savedAtPay[0]!).entries[id].openInFlight.offerId, OFFER);
 });
 
+test('a re-open whose offers read throws is backed off, not retried every cycle', async () => {
+  const r = rig();
+  const { id } = r.door.home({}, { state: 'closed' });
+  r.state.entries[id] = { allowanceId: id, creditMicro: '14000' };
+  const reads = () => r.door.gets.filter((g) => g.includes('/v1/leases/')).length;
+  r.door.onGet = (path) => {
+    if (path === '/v1/offers') throw new Error('door down');
+    return undefined;
+  };
+  await r.run();
+  assert.equal(reads(), 1);
+  assert.equal(r.state.entries[id]?.nextReadAt, r.clock.t + 5 * 60_000, 'a failed offers read backs off for five minutes');
+  for (let m = 1; m <= 10; m++) {
+    r.clock.t += 60_000;
+    await r.run();
+  }
+  assert.ok(reads() <= 3, `read the closed lease ${reads()} times in ten cycles`);
+  assert.equal(r.door.tickPays().length, 0, 'no tick paid without a re-open');
+});
+
 test('a re-open pulls first when credit is short of a tick', async () => {
   const r = rig();
   const { id } = r.door.home({}, { state: 'closed' });

@@ -662,7 +662,13 @@ class One {
     const offerId = h.offerId;
     if (offerId === null) return this.backOff('open', `home ${this.a.homeId} has no offer on record; not re-opened anywhere`);
     // A closed lease shows its open-time price; the re-open pays the offer's price now, so check that one too.
-    const listed = await this.d.door.get('/v1/offers');
+    let listed: Answer;
+    try {
+      listed = await this.d.door.get('/v1/offers');
+    } catch (e) {
+      // A bad answer is already backed off below; a throw must not escape and re-read the lease every cycle.
+      return this.backOff('open', `reading the offers failed (${errText(e)}); trying again in 5 minutes`);
+    }
     const row = listed.status === 200 && Array.isArray(listed.body) ? listed.body.find((o: unknown) => isObj(o) && o.offerId === offerId) : undefined;
     if (!isObj(row)) return this.backOff('open', `offer ${offerId} is not listed now (GET /v1/offers answered ${listed.status}); not re-opened`);
     const now = billablePrice(row.tickPrice);
