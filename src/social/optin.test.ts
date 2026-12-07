@@ -1,3 +1,4 @@
+import { NO_FLOORS } from './facts.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -40,6 +41,7 @@ const cfg: SocialConfig = {
   dryRun: false,
   spendCapUsdDay: 2,
   geminiCallsCapDay: 200,
+  floors: NO_FLOORS,
 };
 
 const noOptins = (): Optins => ({ renters: {}, grants: {}, hosts: {} });

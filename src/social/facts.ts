@@ -61,6 +61,15 @@ function priceText(noun: string, o: OfferLite): string {
 const hoursText = (h: number): string => (h < 1 ? 'less than an hour' : `${h} ${h === 1 ? 'hour' : 'hours'}`);
 
 /**
+ * The smallest count of each kind that may go out in public. Below it the number is left out of every fact sheet,
+ * so no post or reply can state it. Drew's rule (2026-12-07): never post a stat that does not look good.
+ */
+export type PublicFloors = { running: number; hours: number; leases: number; hosts: number; grants: number; weekHours: number; yesterdayLeases: number };
+export const PUBLIC_FLOORS: PublicFloors = { running: 5, hours: 100, leases: 25, hosts: 3, grants: 5, weekHours: 50, yesterdayLeases: 3 };
+/** Every count may go out. Tests only. */
+export const NO_FLOORS: PublicFloors = { running: 0, hours: 0, leases: 0, hosts: 0, grants: 0, weekHours: 1, yesterdayLeases: 1 };
+
+/**
  * Whole hours paid by outside renters: no excluded payer, no grant lease. The fact sheet's `totals:hours` and the
  * weekly summary's diff both use it.
  */
@@ -90,8 +99,9 @@ export function outsideLeaseOrdinal(src: Sources, excluded: ReadonlySet<string>,
  * every outside-facing total: leases running and hours paid. Grant leases count as outside tenants for leases running
  * (even when the fund pays) but never for hours paid by outside renters.
  */
-export function buildFactSheet(input: { event?: SocialEvent; src: Sources; offers: OfferLite[]; factsMd: string; optins: Optins; siteUrl: string; now: number; excludePayers: ReadonlySet<string> }): FactSheet {
+export function buildFactSheet(input: { event?: SocialEvent; src: Sources; offers: OfferLite[]; factsMd: string; optins: Optins; siteUrl: string; now: number; excludePayers: ReadonlySet<string>; floors?: PublicFloors }): FactSheet {
   const { event, src, offers, factsMd, optins, siteUrl, now } = input;
+  const floors = input.floors ?? PUBLIC_FLOORS;
   const facts: Fact[] = [];
   const txLinks: string[] = [];
   const mentionable: string[] = [];
@@ -112,11 +122,13 @@ export function buildFactSheet(input: { event?: SocialEvent; src: Sources; offer
   const outsideHours = outsideHoursPaid(src, excluded);
   const hostsListed = src.hosts.filter((h) => h.state === 'listed').length;
   const grantsApproved = src.grants.filter((g) => g.state !== 'queued' && g.state !== 'declined').length;
-  facts.push({ id: 'totals:running', text: `Leases running now: ${running}.` });
-  facts.push({ id: 'totals:hours', text: `Hours paid by outside renters so far: ${outsideHours}.` });
-  facts.push({ id: 'totals:leases', text: `Leases paid for by outside renters so far: ${outsideLeasesPaid(src, excluded)}.` });
-  facts.push({ id: 'totals:hosts', text: `Hosts listed: ${hostsListed}.` });
-  facts.push({ id: 'totals:grants', text: `Grants approved: ${grantsApproved}.` });
+  const outsideLeases = outsideLeasesPaid(src, excluded);
+  // A count below its floor reads as weak in public, so the writer never sees it (Drew, 2026-12-07).
+  if (running >= floors.running) facts.push({ id: 'totals:running', text: `Leases running now: ${running}.` });
+  if (outsideHours >= floors.hours) facts.push({ id: 'totals:hours', text: `Hours paid by outside renters so far: ${outsideHours}.` });
+  if (outsideLeases >= floors.leases) facts.push({ id: 'totals:leases', text: `Leases paid for by outside renters so far: ${outsideLeases}.` });
+  if (hostsListed >= floors.hosts) facts.push({ id: 'totals:hosts', text: `Hosts listed: ${hostsListed}.` });
+  if (grantsApproved >= floors.grants) facts.push({ id: 'totals:grants', text: `Grants approved: ${grantsApproved}.` });
   facts.push({ id: 'site', text: `Site: ${siteUrl}` });
 
   factsMd.split('\n').forEach((line, i) => {

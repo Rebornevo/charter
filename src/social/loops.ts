@@ -1,6 +1,6 @@
 import { compose } from './compose.js';
 import { impliedSeen, detectEvents, STALE_EVENT_MS, type SocialEvent } from './events.js';
-import { buildFactSheet, outsideHoursPaid, outsideLeaseOrdinal, type OfferLite } from './facts.js';
+import { buildFactSheet, PUBLIC_FLOORS, outsideHoursPaid, outsideLeaseOrdinal, type OfferLite } from './facts.js';
 import type { ConfigFiles } from './files.js';
 import { countAttempt, hourlyAlertDue, MAX_ATTEMPTS, MAX_EVENT_POSTS_DAY, publish, tell } from './publish.js';
 import { handleMention, type LoopDeps } from './replies.js';
@@ -218,7 +218,7 @@ export async function eventTick(deps: LoopDeps): Promise<void> {
         return;
       }
     }
-    const facts = buildFactSheet({ event: e, src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers });
+    const facts = buildFactSheet({ event: e, src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers, floors: deps.cfg.floors });
     if (e.kind === 'renter_opened') {
       const n = outsideLeaseOrdinal(src, excludePayers, e.leaseId);
       if (n > 0) facts.facts.push({ id: 'event:ordinal', text: `This is lease number ${n} paid for by outside renters.` });
@@ -343,7 +343,7 @@ export function weeklyReport(s: SocialState, now: number, week: string, cfg: { s
 }
 
 const SUMMARY_BRIEF =
-  "Weekly summary. Write one post with this week's totals only: leases running now, hours paid by outside renters this week, hosts listed, grants approved. Name no renter, grantee or host.";
+  "Weekly summary. Write one post with this week's totals only: leases running now, hours paid by outside renters this week, hosts listed, grants approved. Use only the totals the facts give; leave out any total that is missing. Name no renter, grantee or host.";
 
 /**
  * Every 5 minutes; acts on Mondays, once per ISO week: the report to Drew from 13:00 UTC, the summary post from
@@ -416,9 +416,10 @@ export async function weeklyTick(deps: LoopDeps): Promise<void> {
   const h = await hoursNow();
   if (h === undefined || !src) return;
   const weekHours = Math.max(0, h - s.week.hoursPaidAtStart);
-  if (weekHours === 0) {
-    // Ruling R17: a public "0 hours" post says nothing; Drew still had the report.
-    log(deps, { at: now, kind: 'skip', text: `weekly ${week}: no outside hours paid this week, no summary` });
+  const weekFloor = (deps.cfg.floors ?? PUBLIC_FLOORS).weekHours;
+  if (weekHours < weekFloor) {
+    // Ruling R17, widened 2026-12-07: a weak week is not posted in public; Drew still had the report.
+    log(deps, { at: now, kind: 'skip', text: `weekly ${week}: ${weekHours} outside hours paid this week, under ${weekFloor}, no summary` });
     return done(h);
   }
   if (await blocked(deps, now)) return;
@@ -431,7 +432,7 @@ export async function weeklyTick(deps: LoopDeps): Promise<void> {
     await alertHourly(deps, 'weekly_offers', `weekly summary waits: no offers: ${msg(e)}`, now);
     return;
   }
-  const facts = buildFactSheet({ src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers: excluded });
+  const facts = buildFactSheet({ src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers: excluded, floors: deps.cfg.floors });
   facts.facts.push({ id: 'week:hours', text: `Hours paid by outside renters this week: ${weekHours}.` });
 
   const composed = await compose(

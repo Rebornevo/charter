@@ -1,3 +1,4 @@
+import { NO_FLOORS } from './facts.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ const cfg: SocialConfig = {
   dryRun: false,
   spendCapUsdDay: 2,
   geminiCallsCapDay: 200,
+  floors: NO_FLOORS,
 };
 
 const LEADS: LeadsConfig = { queries: ['host my agent'], maxPerDay: 5, maxReadsPerDay: 40, everyHours: 6 };

@@ -188,7 +188,7 @@ export async function handleMention(deps: LoopDeps, m: Mention): Promise<'replie
     if ('error' in read) throw new Error(`sources: ${read.error}`);
     src = read;
     const offers = await deps.offers();
-    factsFor = (event) => buildFactSheet({ event, src: read, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers });
+    factsFor = (event) => buildFactSheet({ event, src: read, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers, floors: deps.cfg.floors });
     facts = factsFor();
   } catch (e) {
     const why = String((e as Error)?.message ?? e).slice(0, 200);

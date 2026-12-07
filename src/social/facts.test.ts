@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFactSheet, fetchOffers, microToUsdcText, subjectOf } from './facts.js';
+import { buildFactSheet, fetchOffers, microToUsdcText, NO_FLOORS, PUBLIC_FLOORS, subjectOf } from './facts.js';
 import type { OfferLite } from './facts.js';
 import type { Sources } from './sources.js';
 import type { Optins } from './files.js';
@@ -14,7 +14,7 @@ const lease = (o: Record<string, unknown> = {}) => ({ leaseId: 'L1', payer: WALL
 const src = (o: Partial<Record<keyof Sources, unknown[]>> = {}): Sources => ({ leases: [], grants: [], hosts: [], tickTxs: [], ...o }) as unknown as Sources;
 const returned: SocialEvent = { id: 'returned:L1', kind: 'renter_returned', at: NOW, leaseId: 'L1', payer: WALLET, hoursPaid: 5 };
 const build = (event: SocialEvent | undefined, s: Sources, optins: Optins = none, factsMd = '') =>
-  buildFactSheet({ event, src: s, offers, factsMd, optins, siteUrl: 'https://charter.example', now: NOW, excludePayers: new Set() });
+  buildFactSheet({ event, src: s, offers, factsMd, optins, siteUrl: 'https://charter.example', now: NOW, excludePayers: new Set(), floors: NO_FLOORS });
 const all = (f: { facts: { text: string }[] }) => f.facts.map((x) => x.text).join('\n');
 
 test('an unnamed renter is "a renter" and gets no tx link or address in any fact', () => {
@@ -116,7 +116,7 @@ test('totals count running leases, outside hours, listed hosts and approved gran
     grants: [{ grantId: 'G1', state: 'active', updatedAt: 1 }, { grantId: 'G2', state: 'queued', updatedAt: 1 }, { grantId: 'G3', state: 'declined', updatedAt: 1 }],
     hosts: [{ hostId: 'H1', state: 'listed', probes: { passed: 1 } }, { hostId: 'H2', state: 'probing', probes: { passed: 0 } }],
   });
-  const sheet = buildFactSheet({ event: undefined, src: s, offers, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(['0xfund']) });
+  const sheet = buildFactSheet({ event: undefined, src: s, offers, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(['0xfund']), floors: NO_FLOORS });
   const byId = Object.fromEntries(sheet.facts.map((f) => [f.id, f.text]));
   assert.match(byId['totals:running'], /\b1\b/);
   assert.match(byId['totals:hours'], /\b10\b/);
@@ -134,12 +134,12 @@ test('leases running leaves out first-party and probe payers but counts grant le
     ],
     grants: [{ grantId: 'G1', state: 'active', leaseId: 'G', updatedAt: 1 }],
   });
-  const sheet = buildFactSheet({ event: undefined, src: s, offers, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(['0xfund', '0xprobe']) });
+  const sheet = buildFactSheet({ event: undefined, src: s, offers, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(['0xfund', '0xprobe']), floors: NO_FLOORS });
   const byId = Object.fromEntries(sheet.facts.map((f) => [f.id, f.text]));
   assert.match(byId['totals:running'], /\b2\b/);
 });
 
-const sheetFor = (os: OfferLite[], s: Sources = src()) => buildFactSheet({ event: undefined, src: s, offers: os, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set() });
+const sheetFor = (os: OfferLite[], s: Sources = src()) => buildFactSheet({ event: undefined, src: s, offers: os, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(), floors: NO_FLOORS });
 
 test('price is per hour even when the interval is not an hour, and non-home offers are not homes', () => {
   const sheet = sheetFor([{ offerId: 'o', tickPrice: '7000', intervalSeconds: 60, images: ['charter-job-python'] }]);
@@ -232,6 +232,14 @@ test('totals count the leases outside renters paid for: no excluded payer, no gr
     ],
     grants: [{ grantId: 'G1', state: 'active', leaseId: 'L5' }],
   });
-  const f = buildFactSheet({ event: undefined, src: s, offers, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(['0xours']) });
+  const f = buildFactSheet({ event: undefined, src: s, offers, factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(['0xours']), floors: NO_FLOORS });
   assert.equal(f.facts.find((x) => x.id === 'totals:leases')?.text, 'Leases paid for by outside renters so far: 2.');
+});
+
+test('a count under its public floor is left out of the fact sheet, so nothing can post it', () => {
+  const one = src({ hosts: [{ hostId: 'H1', state: 'listed', probes: { passed: 1 } }] });
+  const sheet = buildFactSheet({ event: undefined, src: one, offers: [], factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set() });
+  assert.equal(sheet.facts.filter((f) => f.id.startsWith('totals:')).length, 0, 'default floors: 1 host, 0 everything else, none posted');
+  const low = buildFactSheet({ event: undefined, src: one, offers: [], factsMd: '', optins: none, siteUrl: 'u', now: NOW, excludePayers: new Set(), floors: { ...PUBLIC_FLOORS, hosts: 1 } });
+  assert.deepEqual(low.facts.filter((f) => f.id.startsWith('totals:')).map((f) => f.id), ['totals:hosts']);
 });

@@ -1,3 +1,4 @@
+import { NO_FLOORS, PUBLIC_FLOORS } from './facts.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -115,6 +116,7 @@ const cfg: SocialConfig = {
   dryRun: false,
   spendCapUsdDay: 2,
   geminiCallsCapDay: 200,
+  floors: NO_FLOORS,
 };
 
 const files = (): ConfigFiles => ({ factsMd: '', rules: { banned: [...DEFAULT_BANNED] }, optins: { renters: {}, grants: {}, hosts: {} }, blocklist: new Set() });
@@ -580,6 +582,23 @@ test('outsideHoursPaid counts whole hours from each lease interval', () => {
   assert.equal(outsideHoursPaid(src as never, new Set()), 3);
 });
 
+test('a weak week (12 outside hours, under the 50 floor) sends the report but posts no summary', async () => {
+  const t = setup({ leases: [lease({ ticksPaidByRenter: 5 })] });
+  t.deps.cfg = { ...t.deps.cfg, floors: PUBLIC_FLOORS };
+  const at = async (ms: number) => {
+    t.clock.now = ms;
+    t.beat();
+    await weeklyTick(t.deps);
+  };
+  await at(Date.UTC(2026, 10, 22, 12));
+  t.write({ leases: [lease({ ticksPaidByRenter: 17 })] });
+  await at(Date.UTC(2026, 10, 23, 13, 5));
+  await at(Date.UTC(2026, 10, 23, 15, 5));
+  assert.equal(t.tg.sent.filter((m) => m.startsWith('Weekly report')).length, 1, 'the report still goes to Drew');
+  assert.equal(t.x.posts.length, 0, 'no public summary');
+  assert.ok(t.state.get().log.some((r) => r.text === 'weekly 2026-W48: 12 outside hours paid this week, under 50, no summary'));
+});
+
 test('Ruling R17: a week with no outside hours paid sends the report but posts no summary, and still advances the week', async () => {
   const t = setup({ leases: [lease({ ticksPaidByRenter: 5 }), lease({ leaseId: 'LF', payer: '0xfund', ticksPaidByRenter: 50 })] });
   const at = async (ms: number) => {
@@ -597,7 +616,7 @@ test('Ruling R17: a week with no outside hours paid sends the report but posts n
   const s = t.state.get();
   assert.equal(s.week.summaryPosted, true);
   assert.equal(s.week.hoursPaidAtStart, 5);
-  assert.ok(s.log.some((r) => r.kind === 'skip' && r.text === 'weekly 2026-W48: no outside hours paid this week, no summary'));
+  assert.ok(s.log.some((r) => r.kind === 'skip' && r.text === 'weekly 2026-W48: 0 outside hours paid this week, under 1, no summary'));
   await at(Date.UTC(2026, 10, 23, 15, 10));
   assert.equal(t.x.posts.length, 0);
 });

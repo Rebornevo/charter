@@ -1,3 +1,4 @@
+import type { PublicFloors } from './facts.js';
 /** Parsing for charter-social's environment. See docs/superpowers/specs/2026-11-24-charter-x-account-design.md section 9. */
 import { DEFAULT_BANNED } from './files.js';
 import { costOf } from './x.js';
@@ -20,6 +21,8 @@ export interface SocialConfig {
   spendCapUsdDay: number;
   /** GEMINI_CALLS_CAP_DAY, default 200. */
   geminiCallsCapDay: number;
+  /** The smallest counts that may be posted; PUBLIC_FLOORS when unset. Not read from env. */
+  floors?: PublicFloors;
 }
 
 const REQUIRED = [

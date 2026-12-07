@@ -98,7 +98,7 @@ export async function leadsTick(deps: LeadsDeps): Promise<void> {
     if ('error' in src) throw new Error(`sources: ${src.error}`);
     const offers = await deps.offers();
     const excludePayers = new Set([...deps.cfg.firstParty, ...deps.cfg.probes]);
-    facts = buildFactSheet({ src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers });
+    facts = buildFactSheet({ src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers, floors: deps.cfg.floors });
   } catch (e) {
     await alertHourly(deps, 'leads_facts', `leads wait: no fact sheet: ${msg(e)}`, now);
     return;

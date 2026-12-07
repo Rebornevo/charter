@@ -1,5 +1,5 @@
 import { compose } from './compose.js';
-import { buildFactSheet, type Fact, type OfferLite } from './facts.js';
+import { buildFactSheet, PUBLIC_FLOORS, type Fact, type OfferLite } from './facts.js';
 import { alertHourly, blocked, loadFiles, recentPosts } from './loops.js';
 import { countAttempt, MAX_ATTEMPTS, publish, tell } from './publish.js';
 import type { LoopDeps } from './replies.js';
@@ -28,14 +28,14 @@ export function topicIds(factsMd: string): string[] {
  * Facts about the UTC day before `now`: leases outside renters opened, by kind. Empty when they opened none.
  * Excluded payers and grant leases never count.
  */
-export function yesterdayFacts(src: Sources, excluded: ReadonlySet<string>, now: number): Fact[] {
+export function yesterdayFacts(src: Sources, excluded: ReadonlySet<string>, now: number, floors = PUBLIC_FLOORS): Fact[] {
   const end = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
   const start = end - DAY_MS;
   const grantLeases = new Set(src.grants.map((g) => g.leaseId).filter((x): x is string => !!x));
   const opened = src.leases.filter(
     (l) => l.payer && !excluded.has(l.payer.toLowerCase()) && !grantLeases.has(l.leaseId) && Number(l.ticksPaidByRenter) > 0 && l.createdAt >= start && l.createdAt < end,
   );
-  if (!opened.length) return [];
+  if (opened.length < floors.yesterdayLeases) return []; // a weak day is not posted
   const python = opened.filter((l) => l.image === PYTHON_IMAGE).length;
   const fetch = opened.filter((l) => l.image === FETCH_IMAGE).length;
   const homes = opened.filter((l) => l.homeId !== undefined || (l.image !== undefined && HOME_IMAGES.includes(l.image))).length;
@@ -100,8 +100,8 @@ export async function dailyTick(deps: LoopDeps): Promise<void> {
     return;
   }
   const excluded = new Set([...deps.cfg.firstParty, ...deps.cfg.probes]);
-  const facts = buildFactSheet({ src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers: excluded });
-  const yesterday = yesterdayFacts(src, excluded, now);
+  const facts = buildFactSheet({ src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers: excluded, floors: deps.cfg.floors });
+  const yesterday = yesterdayFacts(src, excluded, now, deps.cfg.floors);
   facts.facts.push(...yesterday);
 
   const topics = topicIds(files.factsMd);
