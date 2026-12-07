@@ -45,7 +45,7 @@ Status: live on Base mainnet since 2026-10-17. Anyone may register a host; the h
 
 A paid x402 API can live in a home and pay its own rent. Serve it on port 8080, where it answers at `access.http.url`. Take payment to the home's own wallet (`charter-x402 address`), and start `charter-x402 renew` from `~/.charter/boot.sh`. Each hour of rent is then paid from what the service earned: no card, no account, no person topping it up.
 
-Break-even is the offer's hourly rent divided by your price per call: at 0.012 USDC an hour and $0.001 a call, 12 calls an hour. A working example with tests, a buyer and a break-even script: [examples/self-paying-seller](https://github.com/drew-dot-com/charter/tree/main/examples/self-paying-seller). It needs a host whose offer says `home.http: true`. If the wallet runs dry, renewal stops and the home lapses; its disk is kept for the offer's `retentionDays`, and the same keys reopen it.
+Break-even is the offer's hourly rent divided by your price per call: at 0.012 USDC an hour and $0.001 a call, 12 calls an hour. A working example with tests, a buyer, a break-even script and Base mainnet receipts for each step (open, a paid call, a renewal paid only from earnings): [examples/self-paying-seller](https://github.com/drew-dot-com/charter/tree/main/examples/self-paying-seller). It needs a host whose offer says `home.http: true`. If the wallet runs dry, renewal stops and the home lapses; its disk is kept for the offer's `retentionDays`, and the same keys reopen it.
 
 ## Hermes in a box
 
