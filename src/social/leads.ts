@@ -90,7 +90,6 @@ export async function leadsTick(deps: LeadsDeps): Promise<void> {
   const last = deps.state.get().leads.lastRunAt;
   if (last !== undefined && now - last >= 0 && now - last < cfg.everyHours * HOUR_MS) return;
   if (await blocked(deps, now)) return;
-  deps.state.update((s) => void (s.leads.lastRunAt = now));
 
   let facts: FactSheet;
   try {
@@ -103,6 +102,9 @@ export async function leadsTick(deps: LeadsDeps): Promise<void> {
     await alertHourly(deps, 'leads_facts', `leads wait: no fact sheet: ${msg(e)}`, now);
     return;
   }
+  // The slot is spent only once the facts loaded: a failed facts load leaves
+  // lastRunAt unset, so the next tick retries instead of waiting out everyHours.
+  deps.state.update((s) => void (s.leads.lastRunAt = now));
 
   const skip = (p: Mention, reason: string): void => {
     deps.state.update((s) => void s.log.push({ at: now, kind: 'skip', text: `lead ${p.id}: ${reason}`, id: p.id }));

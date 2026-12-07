@@ -182,6 +182,18 @@ test('paused or a dead kill switch: no read, and the run is not used up', async 
   assert.deepEqual(t.searches, []);
 });
 
+test('a facts failure does not spend the schedule slot: the next tick retries', async () => {
+  const t = setup();
+  let offersCalls = 0;
+  t.deps.offers = async () => { offersCalls += 1; throw new Error('door down'); };
+  await leadsTick(t.deps);
+  assert.equal(offersCalls, 1);
+  assert.equal(t.state.get().leads.lastRunAt, undefined);
+  assert.deepEqual(t.searches, []);
+  await leadsTick(t.deps);
+  assert.equal(offersCalls, 2);
+});
+
 test('an author is never sent twice, even from another query on a later day', async () => {
   const t = setup();
   await leadsTick(t.deps);
