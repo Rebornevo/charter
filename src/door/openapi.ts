@@ -188,8 +188,25 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
           summary: 'Open a lease without paying (then pay index 0 on the tick route); POST /v1/rent does both',
           tags: ['Compute'],
           security: [],
-          requestBody: { required: true, content: { 'application/json': { schema: { ...RENT_BODY, required: ['offerId'] } } } },
-          responses: { '200': json({ type: 'object', properties: { leaseId: { type: 'string' }, state: { type: 'string' }, referral: { type: 'string', description: 'The address earning a share of this lease, when one is.' } } }) },
+          requestBody: { required: true, content: { 'application/json': { schema: { ...RENT_BODY, required: ['offerId'], oneOf: [{ required: ['python'] }, { required: ['urls'] }, { required: ['home'] }] } } } },
+          responses: {
+            '200': json({
+              type: 'object',
+              properties: {
+                leaseId: { type: 'string' },
+                state: { type: 'string' },
+                closedReason: { type: 'string', description: 'Why the lease closed, when the host said so at open.' },
+                error: { type: 'string', description: 'The host\'s error, when the open answered one.' },
+                referral: { type: 'string', description: 'The address earning a share of this lease, when one is.' },
+              },
+            }),
+            '400': error('bad_request: no job (exactly one of python, urls, home is required), a bad referral, or the offer does not run that image.'),
+            '404': error('not_found: no listed offer for this offerId.'),
+            '409': error('home_host_gone: the host that holds this home\'s disk is not listed.'),
+            '429': error('rate_limited'),
+            '502': error('offers_unavailable, bad_host_answer, or the host failed.'),
+            '503': error('capacity'),
+          },
         },
       },
       '/v1/leases/{leaseId}': {
@@ -199,7 +216,7 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
           tags: ['Compute'],
           security: [],
           parameters: [leaseIdParam],
-          responses: { '200': json({ type: 'object' }), '404': error('not_found') },
+          responses: { '200': json({ type: 'object' }), '404': error('not_found'), '429': error('rate_limited'), '502': error('the host did not answer'), '503': error('capacity') },
         },
       },
       '/v1/leases/{leaseId}/output/{part}': {
@@ -209,7 +226,7 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
           tags: ['Compute'],
           security: [],
           parameters: [leaseIdParam, { name: 'part', in: 'path', required: true, schema: { type: 'integer', minimum: 0 } }],
-          responses: { '200': json({ type: 'object' }), '404': error('not_found') },
+          responses: { '200': json({ type: 'object' }), '404': error('not_found'), '429': error('rate_limited'), '502': error('the host did not answer'), '503': error('capacity') },
         },
       },
       '/v1/leases/{leaseId}/receipt': {
