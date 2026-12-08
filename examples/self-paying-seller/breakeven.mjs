@@ -30,6 +30,13 @@ export function rentPerHourFromOffer(offer) {
   return (tick * 3600) / Number(offer.intervalSeconds);
 }
 
+/** Rent per hour in dollars from a `--rent` CLI value: "0.012" -> 0.012. */
+export function parseRent(value) {
+  const rent = Number(value);
+  if (!Number.isFinite(rent) || rent < 0) throw new Error(`rent must be a finite number >= 0, got ${value}`);
+  return rent;
+}
+
 /** Calls per hour at which earnings first cover rent: ceil(rent / price). */
 export function breakEvenCallsPerHour(price, rentPerHourDollars) {
   const perCall = dollars(price);
@@ -71,6 +78,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const callRates = args.includes("--calls") ? args.slice(args.indexOf("--calls") + 1).filter((a) => /^\d+$/.test(a)).map(Number) : defaults;
   const json = args.includes("--json");
   let rent = opt("--rent", undefined);
+  if (rent !== undefined) rent = parseRent(rent);
   let offer;
   if (rent === undefined) {
     const res = await fetch(`${door}/v1/offers`, { headers: { accept: "application/json" } });
