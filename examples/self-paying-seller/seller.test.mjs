@@ -79,6 +79,16 @@ test("breakeven CLI runs the documented --rent command", async () => {
   assert.equal(body.breakEvenCallsPerHour, 3);
 });
 
+test("breakeven CLI runs the README command exactly as copied, through a shell", async () => {
+  // The README single-quotes the price so the shell does not expand $0 (the
+  // unquoted form exits 1: `price must look like "$0.002", got sh.005`).
+  // Run the documented line verbatim through sh, as a reader copy-pasting it would.
+  const command = "node breakeven.mjs --price '$0.005' --rent 0.012 --calls 0 3 6 12";
+  const { stdout } = await execFileAsync("sh", ["-c", command], { cwd: here });
+  assert.match(stdout, /rent \$0\.012000 per hour/);
+  assert.match(stdout, /break-even: 3 calls per hour/);
+});
+
 test("routes quote the seller's wallet and price", () => {
   const [option] = protectedRoutes(PAY_TO, "$0.002")["GET /v1/hello"].accepts;
   assert.equal(option.payTo, PAY_TO);

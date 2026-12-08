@@ -4,7 +4,7 @@
 // README's figures can be recomputed (and tested) without a wallet.
 //
 //   node breakeven.mjs                       # live offers from https://charterhome.dev/v1/offers
-//   node breakeven.mjs --price $0.002 --rent 0.012 --calls 0 3 6 12
+//   node breakeven.mjs --price '$0.002' --rent 0.012 --calls 0 3 6 12
 //   node breakeven.mjs --door https://charterhome.dev --json
 
 export const DOOR = "https://charterhome.dev";
