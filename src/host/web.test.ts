@@ -45,10 +45,10 @@ function call(port: number, host: string, opts: { method?: string; path?: string
 }
 
 /** A router in front of `lookup`, and a way to stop it. */
-async function router(lookup: HomeWebDeps['lookup']) {
-  const server = createServer(homeWebHandler({ domain: DOMAIN, lookup }));
+async function router(lookup: HomeWebDeps['lookup'], opts: Partial<HomeWebDeps> = {}) {
+  const server = createServer(homeWebHandler({ domain: DOMAIN, lookup, ...opts }));
   const port = await listen(server);
-  return { port, close: () => new Promise((r) => server.close(r)) };
+  return { port, server, close: () => new Promise((r) => server.close(r)) };
 }
 
 test('a request for a running home\'s name reaches the server in that home, and its answer comes back', async () => {
@@ -163,5 +163,48 @@ test('a home whose web address is off answers 404, and no certificate is issued 
     assert.equal(webAsk({ domain: DOMAIN, lookup: () => 'off' }, NAME), false);
   } finally {
     await r.close();
+  }
+});
+
+test('taking a home\'s web address down cuts a stream already in flight', async () => {
+  let n = 0;
+  const home = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    // A drip well inside any inactivity timeout: only the takedown can end this stream.
+    const drip = setInterval(() => res.write(`chunk${++n}\n`), 20);
+    res.on('close', () => clearInterval(drip));
+  });
+  const homePort = await listen(home);
+  let off = false;
+  const r = await router(() => (off ? 'off' : { port: homePort }), { recheckMs: 25 });
+  let req: ReturnType<typeof request> | undefined;
+  try {
+    const chunks: string[] = [];
+    let closed = false;
+    req = request({ host: '127.0.0.1', port: r.port, path: '/', headers: { host: NAME } }, (res) => {
+      res.on('data', (c: Buffer) => chunks.push(c.toString()));
+      res.on('end', () => (closed = true));
+      res.on('error', () => (closed = true));
+      res.on('aborted', () => (closed = true));
+    });
+    req.on('error', () => (closed = true));
+    req.end();
+    // The stream runs while the address is up...
+    for (let i = 0; i < 100 && chunks.length < 3; i++) await new Promise((x) => setTimeout(x, 20));
+    assert.ok(chunks.length >= 3, 'stream flowed while the home was up');
+    assert.equal(closed, false);
+    // ...and is cut once the address is taken down, not left dripping.
+    off = true;
+    for (let i = 0; i < 100 && !closed; i++) await new Promise((x) => setTimeout(x, 20));
+    assert.equal(closed, true, 'stream was cut after the takedown');
+    const settled = chunks.length;
+    await new Promise((x) => setTimeout(x, 120));
+    assert.equal(chunks.length, settled, 'no chunk arrived after the cut');
+  } finally {
+    req?.destroy();
+    r.server.closeAllConnections();
+    home.closeAllConnections();
+    await r.close();
+    await new Promise((x) => home.close(x));
   }
 });

@@ -14,6 +14,12 @@ export interface HomeWebDeps {
   lookup: (homeId: string) => { port: number } | 'stopped' | 'off' | undefined;
   /** How long a home may take to start answering, in ms. Default 60 s. */
   timeoutMs?: number;
+  /**
+   * How often an in-flight request re-reads `lookup`, in ms. Default 5 s. A home taken down
+   * (or stopped, or gone) mid-request has its stream cut at the next re-read, so a slow drip
+   * cannot keep a taken-down address serving past the takedown.
+   */
+  recheckMs?: number;
 }
 
 /** Headers that belong to one connection, not to the request or the answer. */
@@ -67,7 +73,7 @@ export function homeWebHandler(deps: HomeWebDeps): RequestListener {
         return note(res, ok ? 200 : 404, ok ? 'ok' : 'There is no home at this name.');
       }
     }
-    if (home === undefined) return note(res, 404, 'There is no home at this name.');
+    if (id === undefined || home === undefined) return note(res, 404, 'There is no home at this name.');
     if (home === 'off') return note(res, 404, 'This home has no web address.');
     if (home === 'stopped') return note(res, 503, 'This home is not running.');
     const up = request(
@@ -81,6 +87,25 @@ export function homeWebHandler(deps: HomeWebDeps): RequestListener {
     up.on('timeout', () => up.destroy(new Error('timeout')));
     up.on('error', () => note(res, 502, `Nothing in this home is answering on port ${HOME_WEB_PORT}.`));
     req.on('aborted', () => up.destroy());
+    // The lookup above is not the last word: it is re-read while the request is in flight, and
+    // the stream is cut once this home no longer answers at this port (taken down, stopped, or
+    // gone). Without this, a home dripping a byte inside the inactivity timeout keeps serving
+    // a taken-down address for as long as the client holds the connection.
+    const recheck = setInterval(() => {
+      let now: ReturnType<HomeWebDeps['lookup']>;
+      try {
+        now = deps.lookup(id);
+      } catch {
+        now = undefined;
+      }
+      if (!now || typeof now !== 'object' || now.port !== home.port) {
+        clearInterval(recheck);
+        up.destroy();
+        res.destroy();
+      }
+    }, deps.recheckMs ?? 5_000);
+    recheck.unref();
+    res.on('close', () => clearInterval(recheck));
     req.pipe(up);
   };
 }
