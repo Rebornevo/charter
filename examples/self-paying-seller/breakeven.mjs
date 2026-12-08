@@ -32,6 +32,7 @@ export function rentPerHourFromOffer(offer) {
 
 /** Rent per hour in dollars from a `--rent` CLI value: "0.012" -> 0.012. */
 export function parseRent(value) {
+  if (typeof value === "string" && value.trim() === "") throw new Error(`rent must be a finite number >= 0, got ${value}`);
   const rent = Number(value);
   if (!Number.isFinite(rent) || rent < 0) throw new Error(`rent must be a finite number >= 0, got ${value}`);
   return rent;

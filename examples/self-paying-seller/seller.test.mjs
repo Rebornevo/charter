@@ -63,6 +63,8 @@ test("parseRent accepts a plain number string and rejects the rest", () => {
   assert.throws(() => parseRent("abc"), /rent must be a finite number/);
   assert.throws(() => parseRent("-1"), /rent must be a finite number/);
   assert.throws(() => parseRent("Infinity"), /rent must be a finite number/);
+  assert.throws(() => parseRent(""), /rent must be a finite number/);
+  assert.throws(() => parseRent("   "), /rent must be a finite number/);
 });
 
 const execFileAsync = promisify(execFile);
