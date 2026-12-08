@@ -471,7 +471,7 @@ test('allowanceLink checks keys before any request, refuses private keys, and ma
   await assert.rejects(allowanceLink(d, { sshKeys: [KEY] }), (e: unknown) => {
     const m = (e as Error).message;
     // The door never names the live allowance; the agent is told one exists and to use its saved token.
-    assert.match(m, /already has a live allowance \(already_live\)/);
+    assert.match(m, /already has an approved allowance \(already_live\)/);
     assert.match(m, /ownerToken/);
     assert.doesNotMatch(m, /unknown/);
     return true;

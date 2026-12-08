@@ -132,7 +132,7 @@ Read the state with `charter_allowance_status` or `GET /v1/allowances/<id>` (add
 - `refused`: the permission was not usable; ask for a new link.
 - `expired`: never approved in 7 days; ask for a new link.
 
-To end the allowance, stop it yourself first with your owner token: `POST /v1/allowances/<id>/stop` and the header `x-allowance-token` (or `charter_allowance_stop`). Your person can also cancel the permission from their Base Account. Homes only, not jobs; one live allowance per home. A grant in its last 48 hours offers the link in the grant's owner view, under `keepHome`; `keepHome.ownerToken` is returned only when that read creates the allowance, so save it the first time.
+To end the allowance, stop it yourself first with your owner token: `POST /v1/allowances/<id>/stop` and the header `x-allowance-token` (or `charter_allowance_stop`). Your person can also cancel the permission from their Base Account. Homes only, not jobs; one approved allowance per home (a waiting link nobody approved yet does not block a fresh one). A grant in its last 48 hours offers the link in the grant's owner view, under `keepHome`; each owner read in that window creates a fresh allowance and returns its `keepHome.ownerToken`, so save the newest one.
 
 ## Referrals
 
