@@ -148,6 +148,10 @@ export function tickHandler(deps: HostDeps): express.RequestHandler {
     if (r.duplicate) return void res.json(answer);
     // Written before the start, so a repeat of tick 0 meanwhile is a duplicate, not a second start.
     store.put(r.lease);
+    // The lease as it was, for undoTick: the tick is only good once its payment settles, after this answer.
+    // Set now, so a refusal below (start failure, no longer running) is also taken back: the gate
+    // settles only a 2xx answer, so a 409 tick was never paid.
+    res.locals.tickBefore = lease;
     const homeId = isHome(lease) ? lease.homeId! : undefined;
     if (homeId) {
       // The tick is paid, so it answers 200 even if the box cannot be told how long it has.
@@ -158,9 +162,10 @@ export function tickHandler(deps: HostDeps): express.RequestHandler {
       try {
         await runner.start(leaseId);
       } catch {
-        // Tick 0 is paid, so a home keeps its disk as paid: the loop's close and release, not a bare close.
+        // The 409 below settles nothing, so tick 0 was never paid: close the lease as it was before
+        // the tick, so a never-paid home is removed instead of kept as paid.
         const loopDeps = { store, runner, now, log, ...(deps.homes ? { homes: deps.homes } : {}), ...(deps.published ? { published: deps.published } : {}) };
-        await closeAndStop(loopDeps, store.get(leaseId)!, 'boot_failed', now());
+        await closeAndStop(loopDeps, lease, 'boot_failed', now());
         return void res.status(409).json({ error: 'not_running' });
       }
       const cur = store.get(leaseId)!;
@@ -178,8 +183,6 @@ export function tickHandler(deps: HostDeps): express.RequestHandler {
         }
       }
     }
-    // The lease as it was, for undoTick: the tick is only good once its payment settles, after this answer.
-    res.locals.tickBefore = lease;
     res.json(answer);
   };
 }

@@ -545,7 +545,7 @@ test('a home counts inside maxLeases', async () => {
   }
 });
 
-test('a home whose container fails to start on tick 0 is closed boot_failed and released: onion retired, record marked paid', async () => {
+test('a home whose container fails to start on tick 0 is closed boot_failed unpaid and removed: the 409 settles nothing', async () => {
   const calls: string[] = [];
   const homes = new HomeStore();
   homes.put({ homeId: HOME_ID, port: 2222, createdAt: T0, paidOnce: false });
@@ -567,11 +567,10 @@ test('a home whose container fails to start on tick 0 is closed boot_failed and 
     const l = t.store.get(leaseId)!;
     assert.equal(l.state, 'closed');
     assert.equal(l.closedReason, 'boot_failed');
-    assert.equal(l.paidIntervals, 1);
+    assert.equal(l.paidIntervals, 0, 'a refused tick is never settled, so nothing was paid');
     assert.ok(calls.includes(`stop ${leaseId}`));
-    assert.ok(calls.includes(`retireHome ${HOME_ID}`));
-    assert.ok(!calls.includes(`removeHome ${HOME_ID}`), 'it paid a tick: the disk is kept');
-    assert.deepEqual(homes.get(HOME_ID), { homeId: HOME_ID, port: 2222, createdAt: T0, paidOnce: true, lastClosedAt: T0 });
+    assert.ok(calls.includes(`removeHome ${HOME_ID}`), 'never paid: the home is removed, not kept');
+    assert.equal(homes.get(HOME_ID), undefined);
   } finally {
     t.done();
   }
