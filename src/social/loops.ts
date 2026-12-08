@@ -221,7 +221,9 @@ export async function eventTick(deps: LoopDeps): Promise<void> {
     const facts = buildFactSheet({ event: e, src, offers, factsMd: files.factsMd, optins: files.optins, siteUrl: deps.cfg.siteUrl, now, excludePayers, floors: deps.cfg.floors });
     if (e.kind === 'renter_opened') {
       const n = outsideLeaseOrdinal(src, excludePayers, e.leaseId);
-      if (n > 0) facts.facts.push({ id: 'event:ordinal', text: `This is lease number ${n} paid for by outside renters.` });
+      // The ordinal is the outside-lease count, so it obeys the same public floor as totals:leases.
+      if (n >= (deps.cfg.floors ?? PUBLIC_FLOORS).leases && n > 0)
+        facts.facts.push({ id: 'event:ordinal', text: `This is lease number ${n} paid for by outside renters.` });
     }
     const composed = await compose(
       { model: deps.model, writeModel: deps.cfg.gemini.modelWrite, checkModel: deps.cfg.gemini.modelCheck, files, siteHost: deps.cfg.siteUrl },

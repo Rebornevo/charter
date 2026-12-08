@@ -121,7 +121,7 @@ const cfg: SocialConfig = {
 
 const files = (): ConfigFiles => ({ factsMd: '', rules: { banned: [...DEFAULT_BANNED] }, optins: { renters: {}, grants: {}, hosts: {} }, blocklist: new Set() });
 
-function setup(o: { model?: Model; leases?: unknown[]; grants?: unknown[]; hosts?: unknown[]; files?: () => ConfigFiles } = {}) {
+function setup(o: { model?: Model; leases?: unknown[]; grants?: unknown[]; hosts?: unknown[]; files?: () => ConfigFiles; floors?: SocialConfig['floors'] } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'social-loops-data-'));
   writeData(dataDir, { leases: o.leases ?? [], grants: o.grants, hosts: o.hosts });
   const clock = { now: NOW };
@@ -133,7 +133,7 @@ function setup(o: { model?: Model; leases?: unknown[]; grants?: unknown[]; hosts
     state,
     x,
     tg,
-    cfg,
+    cfg: o.floors ? { ...cfg, floors: o.floors } : cfg,
     now: () => clock.now,
     files: o.files ?? files,
     model,
@@ -790,6 +790,16 @@ test('an opened lease of an opted-in renter is posted', async () => {
   t.write({ leases: [outsideLease(1), outsideLease(7)] });
   await eventTick(t.deps);
   assert.equal(t.x.posts.length, 1);
+});
+
+test('an opted-in opened lease under the leases floor carries no ordinal fact', async () => {
+  const optedIn = (): ConfigFiles => ({ ...files(), optins: { renters: { [`0x${'7'.padStart(40, '0')}`]: { name: 'Bot Seven' } }, grants: {}, hosts: {} } });
+  const t = setup({ leases: [outsideLease(1)], files: optedIn, floors: PUBLIC_FLOORS });
+  await eventTick(t.deps);
+  t.write({ leases: [outsideLease(1), outsideLease(7)] });
+  await eventTick(t.deps);
+  assert.ok(t.model.prompts.some((p) => p.startsWith('Draft three')));
+  assert.ok(!t.model.prompts.some((p) => p.includes('This is lease number')), 'lease number 2 is under the public floor of 25');
 });
 
 test('event posts show the writer the recent posts', async () => {
