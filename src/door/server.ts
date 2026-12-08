@@ -403,6 +403,9 @@ export function doorApp(deps: DoorDeps): express.Express {
   const partInflight = new Map<string, Promise<unknown>>();
   /** Leases with a tick in flight: one at a time. */
   const ticking = new Set<string>();
+  /** The keep-home link last handed to each grant's owner, so repeat reads return the same link
+   *  instead of appending a fresh waiting allowance to the store on every read. */
+  const keepHomeLinks = new Map<string, { allowanceId: string; ownerToken: string }>();
   /** Payment keys claimed by a request that has not finished verifying. */
   const claimed = new Set<string>();
   const partFile = (id: string, part: number): string => join(deps.dataDir, 'output', id, `${part}.json`);
@@ -550,8 +553,17 @@ export function doorApp(deps: DoorDeps): express.Express {
       // keep-home link for the grant's whole last 48 hours; only an approved-or-later allowance does.
       if (deps.allowances && deps.allowAddress && deps.allowToken && g.state === 'active' && g.paidHours >= KEEP_HOME_FROM_HOURS && tickMicro !== undefined && !deps.allowances.claimedForHome(g.homeId)) {
         const pageUrl = deps.allowPageUrl ?? 'https://charterhome.dev/allow';
-        const ownerToken = randomBytes(32).toString('hex');
-        const a = deps.allowances.add({ sshKeys: g.sshKeys, image: g.image, tickMicro }, ownerToken);
+        // claimedForHome above expired any stale waiting allowance, so a cached link still
+        // waiting is live: hand it back rather than minting (and storing) a new one per read.
+        const cached = keepHomeLinks.get(g.grantId);
+        const existing = cached ? deps.allowances.get(cached.allowanceId) : undefined;
+        const reuse = existing && existing.state === 'waiting' && existing.homeId === g.homeId && existing.image === g.image
+          && existing.tickMicro === tickMicro.toString() && deps.allowances.tokenOk(existing.allowanceId, cached!.ownerToken)
+          ? { a: existing, ownerToken: cached!.ownerToken }
+          : undefined;
+        const ownerToken = reuse?.ownerToken ?? randomBytes(32).toString('hex');
+        const a = reuse?.a ?? deps.allowances.add({ sshKeys: g.sshKeys, image: g.image, tickMicro }, ownerToken);
+        keepHomeLinks.set(g.grantId, { allowanceId: a.allowanceId, ownerToken });
         const approveUrl = `${pageUrl}?id=${a.allowanceId}`;
         return void res.json({ ...view, keepHome: { allowanceId: a.allowanceId, ownerToken, approveUrl, state: a.state, message: `Your grant ends soon. To keep this home after it, send your person this message as it is:\n\n${personMessage(approveUrl)}` } });
       }
