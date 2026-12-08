@@ -82,7 +82,7 @@ export interface DoorPayer {
   /** Signs door requests (`signDoorRequest`) and, as the channel's payer, deposits and vouchers. */
   account: LocalAccount;
   /**
-   * fetch that pays one host's 402 for one tick at `tickPrice`, from that host's channel, and nothing else.
+   * fetch that pays one host's 402 for one tick at most `tickPrice`, from that host's channel, and nothing else.
    * `onDeposit` is called when a payment it signs carries a deposit.
    */
   paidFetch(offer: Offer, tickPrice: Micro, onDeposit?: () => void): typeof fetch;
@@ -130,19 +130,21 @@ interface PendingDeposit {
 const sameAddress = (a: unknown, b: string): boolean => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
 
 /**
- * One tick, as the door pays it: batch-settlement on Base in USDC to the offer's payTo, for exactly the snapshotted
- * price, with a maxTimeoutSeconds of at most DOOR_MAX_TIMEOUT_SECONDS.
+ * One tick, as the door pays it: batch-settlement on Base in USDC to the offer's payTo, for at most the
+ * snapshotted price (and above zero: a host's price cut reaches open leases, a rise never does), with a
+ * maxTimeoutSeconds of at most DOOR_MAX_TIMEOUT_SECONDS.
  */
 function isTheTick(r: PaymentRequirements, payTo: string, tickPrice: Micro): boolean {
   const extra = (r.extra ?? {}) as Record<string, unknown>;
   const delay = extra.withdrawDelay;
   const method = extra.assetTransferMethod;
+  const amount = typeof r.amount === 'string' && /^\d+$/.test(r.amount) ? BigInt(r.amount) : 0n;
   return (
     r.scheme === 'batch-settlement' &&
     r.network === DOOR_NETWORK &&
     sameAddress(r.asset, BASE_USDC) &&
     sameAddress(r.payTo, payTo) &&
-    typeof r.amount === 'string' && /^\d+$/.test(r.amount) && BigInt(r.amount) === tickPrice &&
+    amount > 0n && amount <= tickPrice &&
     // Absent, the client uses the library's floor; present, a host may not lock the door's deposit past a day.
     (delay === undefined || (typeof delay === 'number' && Number.isSafeInteger(delay) && delay >= 0 && delay <= MAX_WITHDRAW_DELAY_SECONDS)) &&
     // The door deposits by EIP-3009 only, as it is paid: no Permit2 approvals.
@@ -496,7 +498,7 @@ export function doorPayer(o: {
             return d;
           },
         });
-        // No spend controls: `isTheTick` fixes the amount, and `depositFor` alone sizes a deposit (the default
+        // No spend controls: `isTheTick` caps the amount, and `depositFor` alone sizes a deposit (the default
         // controls would cap it at five times $1 without a word).
         const client = new x402Client().register(DOOR_NETWORK, scheme).setSpendControls(false);
         client
