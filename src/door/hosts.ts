@@ -530,19 +530,23 @@ export async function reapChannels(d: ReaperDeps): Promise<void> {
           await d.payer.resync(r.hostId, c.channelId);
           resynced = true;
         }
-        // The mark follows the chain: set while a withdrawal is pending, cleared once none is and the record follows.
-        if (s.withdrawInitiatedAt > 0 && !marked.has(c.channelId)) await d.payer.markWithdrawing(r.hostId, c.channelId);
-        if (s.withdrawInitiatedAt === 0 && marked.has(c.channelId)) {
+        // What the door's vouchers already owe the host stays in the channel for it to claim.
+        const free = s.balance - bigMax(s.totalClaimed, c.charged);
+        const initiating = withdraw && s.withdrawInitiatedAt === 0 && free > 0n;
+        // The mark follows the chain and is written before initiateWithdraw so concurrent paidFetch calls
+        // see it while the tx is in flight and stay closed if the receipt wait throws.
+        if ((s.withdrawInitiatedAt > 0 || initiating) && !marked.has(c.channelId)) {
+          await d.payer.markWithdrawing(r.hostId, c.channelId);
+          marked.add(c.channelId);
+        }
+        if (s.withdrawInitiatedAt === 0 && !initiating && marked.has(c.channelId)) {
           if (!resynced) await d.payer.resync(r.hostId, c.channelId);
           await d.payer.clearWithdrawing(r.hostId, c.channelId);
         }
-        // What the door's vouchers already owe the host stays in the channel for it to claim.
-        const free = s.balance - bigMax(s.totalClaimed, c.charged);
         if (free <= 0n && s.withdrawInitiatedAt === 0) continue;
         empty = false;
-        if (withdraw && s.withdrawInitiatedAt === 0) {
+        if (initiating) {
           await d.chain.initiateWithdraw(c, free);
-          await d.payer.markWithdrawing(r.hostId, c.channelId);
           d.log(`channel ${c.channelId} of host ${r.url}: withdrawal of ${free} micro-USDC asked (${idle ? 'idle' : due ? 'dropped' : 'not the pinned channel'})`);
         }
       } catch (e) {
