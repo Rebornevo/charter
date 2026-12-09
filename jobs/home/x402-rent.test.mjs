@@ -281,4 +281,11 @@ test('main refuses an unknown or valueless flag instead of silently using a defa
   await assert.rejects(main(['renew', '--lease'], { ...env, CHARTER_LEASE_ID: LEASE }), /--lease needs a value/);
   await assert.rejects(main(['status', '--leas', LEASE], env), /unknown option --leas/);
   await assert.rejects(main(['address', '--door', 'https://door.example'], env), /unknown option --door/);
+  // A repeated flag must not silently resolve last-wins: --lease A --lease B paid lease B, and
+  // --max-intervals 5 --max-intervals 720 paid on the 720 cap. The door URL is a closed port, so
+  // if parsing let either through, the failure would be a refused fetch, not this refusal.
+  const closed = { ...env, CHARTER_DOOR_URL: 'http://127.0.0.1:1' };
+  await assert.rejects(main(['renew', '--lease', LEASE, '--lease', 'b'.repeat(32)], closed), /--lease given more than once/);
+  await assert.rejects(main(['renew', '--lease', LEASE, '--max-intervals', '5', '--max-intervals', '720'], closed), /--max-intervals given more than once/);
+  await assert.rejects(main(['renew', '--once', '--once'], closed), /--once given more than once/);
 });

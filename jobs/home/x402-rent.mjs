@@ -274,7 +274,8 @@ async function account(env, make = false) {
  * The flags each command takes: `value` flags need a value, `bool` flags take none. Anything else is
  * refused by name before a key is read or a payment is signed: a typo'd --max-interval used to fall
  * back to the 720-interval default, and a valueless --lease to CHARTER_LEASE_ID, so the loop paid
- * more, or another lease, than the caller asked for.
+ * more, or another lease, than the caller asked for. A repeated flag is refused too: --lease A
+ * --lease B silently paid lease B, and --max-intervals 5 --max-intervals 720 paid on the 720 cap.
  */
 const COMMAND_FLAGS = {
   open: { value: ['keys', 'image', 'offer', 'door'], bool: [] },
@@ -291,6 +292,7 @@ function flags(argv, spec) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Error(`unexpected argument ${a}`);
     const name = a.slice(2);
+    if (Object.hasOwn(out, name)) throw new Error(`--${name} given more than once`);
     if (spec.bool.includes(name)) out[name] = true;
     else if (spec.value.includes(name)) {
       const value = argv[++i];
