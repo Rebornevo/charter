@@ -379,11 +379,21 @@ export function doorPayer(o: {
     clearPendingDeposit: (hostId) => void pending.delete(hostId),
     async resyncAll() {
       if (!o.readContract) return;
+      // One channel's chain read failing (an RPC flake) must not leave every later host unresynced:
+      // each channel is retried on its own, and the first failure is reported only once all are done.
+      let firstError: unknown;
       for (const hostId of await hostDirs(o.channelDir)) {
-        for (const key of await resyncKeys(hostChannelDir(o.channelDir, hostId))) await resyncChannel(hostId, key);
+        for (const key of await resyncKeys(hostChannelDir(o.channelDir, hostId))) {
+          try {
+            await resyncChannel(hostId, key);
+          } catch (e) {
+            firstError ??= e;
+          }
+        }
         const p = pending.get(hostId);
         if (p && amountOf((await storageOf(hostId).get(p.channelId))?.balance) >= p.balanceAfter) pending.delete(hostId);
       }
+      if (firstError !== undefined) throw firstError;
     },
     async channels(hostId) {
       const dir = hostChannelDir(o.channelDir, hostId);

@@ -587,6 +587,40 @@ test('R5: resyncAll rebuilds a missing client record when config/<channelId>.jso
   }
 });
 
+test('R5: resyncAll keeps going when one channel\'s chain read fails, instead of leaving every later host unresynced', async () => {
+  const t = await setup();
+  try {
+    // Two hosts, each with one stale channel record. The chain read throws once (an RPC flake for
+    // whichever channel is resynced first) and answers the rest, so the order readdir returns the
+    // hosts in cannot change the verdict: exactly one record must still be resynced.
+    const HOST2 = 'cd'.repeat(32);
+    const records = [];
+    for (const hostId of [HOST_ID, HOST2]) {
+      const channelId = askChannelId(hostId);
+      const storage = new FileClientChannelStorage({ directory: join(t.channelDir, hostId) });
+      await storage.set(channelId, { chargedCumulativeAmount: '35000', balance: '500000' });
+      records.push({ hostId, channelId, storage });
+    }
+    let calls = 0;
+    const readContract: ReadContract = async (args) => {
+      assert.equal(args.functionName, 'channels');
+      calls += 1;
+      if (calls === 1) throw new Error('rpc down');
+      return [600_000n, 50_000n];
+    };
+    const payer = t.payerFor({ readContract });
+    await assert.rejects(payer.resyncAll(), /rpc down/, 'the failed read is still reported');
+    let updated = 0;
+    for (const r of records) {
+      const rec = await r.storage.get(r.channelId);
+      if (rec?.balance === '600000' && rec?.chargedCumulativeAmount === '50000') updated += 1;
+    }
+    assert.equal(updated, 1, 'the channel whose read succeeded is resynced even though the other read failed');
+  } finally {
+    t.done();
+  }
+});
+
 test('C2: the first deposit pins the host\'s channel config; a 402 naming another is refused while capital is at risk', async () => {
   const OTHER_AUTH = { ...ASK, extra: { ...ASK.extra, receiverAuthorizer: '0x' + '6'.repeat(40) } };
   const OTHER_DELAY = { ...ASK, extra: { ...ASK.extra, withdrawDelay: 7200 } };
