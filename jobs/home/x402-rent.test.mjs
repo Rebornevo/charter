@@ -270,3 +270,15 @@ test('the default hour cap is 0.02 USDC: 20000 is signed, 20001 is not', () => {
   assert.equal(policy(2, [req('20000')]).length, 1);
   assert.equal(policy(2, [req('20001')]).length, 0);
 });
+
+test('main refuses an unknown or valueless flag instead of silently using a default', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'x402-flags-'));
+  const env = { HOME: dir, CHARTER_X402_KEY_FILE: join(dir, 'x402.key') };
+  // A typo'd cap must not fall back to the 720-interval default and pay.
+  await assert.rejects(main(['renew', '--max-interval', '5'], env), /unknown option --max-interval/);
+  await assert.rejects(main(['renew', '--once=true'], env), /unknown option --once=true/);
+  // A valueless --lease must not fall back to CHARTER_LEASE_ID and pay that lease.
+  await assert.rejects(main(['renew', '--lease'], { ...env, CHARTER_LEASE_ID: LEASE }), /--lease needs a value/);
+  await assert.rejects(main(['status', '--leas', LEASE], env), /unknown option --leas/);
+  await assert.rejects(main(['address', '--door', 'https://door.example'], env), /unknown option --door/);
+});
