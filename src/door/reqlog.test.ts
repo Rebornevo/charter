@@ -70,6 +70,10 @@ test('redactPath only redacts 32+ hex segments, leaving short ids and words alon
   assert.equal(redactPath('/v1/rent'), '/v1/rent');
   assert.equal(redactPath('/v1/leases/abc123'), '/v1/leases/abc123');
   assert.equal(redactPath('/v1/leases/0123456789abcdef0123456789abcdeg'), '/v1/leases/0123456789abcdef0123456789abcdeg');
+  // Express decodes a percent-encoded segment before the route sees the id, so the log must not keep it either.
+  assert.equal(redactPath('/v1/leases/%61bcdef0123456789abcdef0123456789/ticks'), '/v1/leases/:id/ticks');
+  assert.equal(redactPath('/v1/grants/abcdef0123456789abcdef012345678%39'), '/v1/grants/:id');
+  assert.equal(redactPath('/v1/leases/%zz'), '/v1/leases/%zz');
 });
 
 test('long paths and agents are cut, a bare request has no agent or referrer, and a bad referrer is dropped', async () => {

@@ -46,7 +46,17 @@ const ID_SEGMENT = /^[0-9a-f]{32,}$/;
 export function redactPath(p: string): string {
   return p
     .split('/')
-    .map((seg) => (ID_SEGMENT.test(seg) ? ':id' : seg))
+    .map((seg) => {
+      // Express decodes percent-encoding before a route reads its id, so `%61bc…` reaches the lease
+      // as the raw id while `req.path` still spells it encoded; judge the decoded segment too.
+      let decoded = seg;
+      try {
+        decoded = decodeURIComponent(seg);
+      } catch {
+        // Not valid percent-encoding: the route cannot read an id out of it either.
+      }
+      return ID_SEGMENT.test(decoded) ? ':id' : seg;
+    })
     .join('/');
 }
 
