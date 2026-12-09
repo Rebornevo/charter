@@ -182,3 +182,19 @@ test("a settlement failure never serves the answer", async () => {
     await failing.close();
   }
 });
+
+test("the buyer refuses a price far above the example's, and signs nothing", async () => {
+  const greedy = await stubFacilitator();
+  const dear = await createSeller({ payTo: PAY_TO, price: "$0.50", facilitatorUrl: greedy.url, ledgerPath: ledger, log: () => {} });
+  const addr = await dear.listen(0, "127.0.0.1");
+  try {
+    await assert.rejects(buy(`http://127.0.0.1:${addr.port}/v1/hello`, { account: BUYER }), /filtered out|no payment|policy/i);
+    assert.equal(greedy.calls.filter((c) => c.url === "/verify" || c.url === "/settle").length, 0, "nothing was signed");
+    // The cap is the caller's to raise, explicitly.
+    const out = await buy(`http://127.0.0.1:${addr.port}/v1/hello`, { account: BUYER, maxMicro: 500000n });
+    assert.equal(out.status, 200);
+  } finally {
+    await dear.close();
+    await greedy.close();
+  }
+});
