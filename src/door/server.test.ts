@@ -1061,10 +1061,22 @@ test('the directory ownership proof is served as plain text at /.well-known/x402
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type')?.split(';')[0], 'text/plain');
     assert.equal(await r.text(), '# proof\nx402list-verify-abc\n');
-    // Only that one file: nothing else under a dot path is served.
+    // SealKeeper's claim file is absent here, so it answers 404.
+    assert.equal((await d.get('/.well-known/sealkeeper-claim.txt')).status, 404);
+    // Only the named files: nothing else under a dot path is served.
     assert.equal((await d.get('/.well-known/other.txt')).status, 404);
   } finally {
     d.close();
+  }
+  writeFileSync(join(web, 'well-known', 'sealkeeper-claim.txt'), 'sk-token-abc');
+  const d3 = await start(fakeHost(), { webDir: web });
+  try {
+    const r = await d3.get('/.well-known/sealkeeper-claim.txt');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type')?.split(';')[0], 'text/plain');
+    assert.equal(await r.text(), 'sk-token-abc');
+  } finally {
+    d3.close();
   }
 });
 

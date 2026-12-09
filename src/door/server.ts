@@ -1437,13 +1437,16 @@ export function doorApp(deps: DoorDeps): express.Express {
     }
   });
 
-  // A directory that lists Charter (x402-list.com) checks ownership by reading a token here.
-  // express.static skips dot paths, so this one file is served by name, from web/well-known.
-  app.get('/.well-known/x402list.txt', (_req, res) => {
-    const file = join(webDir, 'well-known', 'x402list.txt');
-    if (!existsSync(file)) return void res.status(404).json({ error: 'not_found' });
-    res.type('text/plain').send(readFileSync(file, 'utf8'));
-  });
+  // Directories that list Charter check ownership by reading a token here: x402-list.com reads
+  // x402list.txt, SealKeeper reads sealkeeper-claim.txt every day. express.static skips dot paths,
+  // so each file is served by name, from web/well-known.
+  for (const name of ['x402list.txt', 'sealkeeper-claim.txt']) {
+    app.get(`/.well-known/${name}`, (_req, res) => {
+      const file = join(webDir, 'well-known', name);
+      if (!existsSync(file)) return void res.status(404).json({ error: 'not_found' });
+      res.type('text/plain').send(readFileSync(file, 'utf8'));
+    });
+  }
 
   // Charter's ERC-8004 registration file: the identity registry on Base points at this address, and serving it
   // under the door's own name is the spec's proof that the domain and the identity have one owner.
