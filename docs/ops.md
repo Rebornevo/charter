@@ -828,9 +828,12 @@ hand. `abandon` only applies to an allowance whose end is already decided (stop 
 
 **Editing state.json by hand.** Only with the container stopped: the running loop rewrites the file every
 cycle and would overwrite the edit. `docker compose -f deploy/allow/docker-compose.yml stop charter-allow`,
-copy `data/state.json` aside, edit, check it parses (`jq . data/state.json`), then `start`. The one problem
-that asks for this: a pull lost across a period reset (key `pull`, "the permission's period has reset
-since"): if Basescan shows the pull landed, add its amount to that allowance's `creditMicro`.
+copy `data/state.json` aside, edit, check it parses (`jq . data/state.json`), then `start`. Two problems
+ask for this, both key `pull`. A pull lost across a period reset ("the permission's period has reset
+since"): if Basescan shows the pull landed, add its amount to that allowance's `creditMicro`. A pull lost
+across the permission's end ("the permission has expired since"): the allowance is held, not ended, until
+this is done — if Basescan shows the pull landed, add its amount to `creditMicro`, and delete the entry's
+`pullInFlight` and `periodSpentSeen` either way; the next cycle then ends it and refunds the credit.
 
 **ETH for gas.** The biller pays gas for every pull, revoke and refund (on the spike an approve, two pulls and
 a revoke used about 0.0000022 ETH together). Below 0.0001 ETH it reports `low_eth` with its
