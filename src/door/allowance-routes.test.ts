@@ -464,18 +464,19 @@ test('keepHome at hour 672 with a new allowance and its token', async () => {
   s.close();
 });
 
-test('a second read offers a fresh keepHome, so a lost first response is recoverable', async () => {
+test('repeat reads return the same keepHome link, so a lost first response is recoverable and reads store nothing new', async () => {
   const s = await start();
   try {
     const g = await activeGrant(s, 700);
     const a = (await owner(s, g.grantId)).keepHome!;
-    const b = (await owner(s, g.grantId)).keepHome!;
-    assert.ok(b.ownerToken);
-    assert.notEqual(b.allowanceId, a.allowanceId);
-    assert.ok(s.allowances.tokenOk(b.allowanceId, b.ownerToken!));
-    // Approving the newest expires the first link instead of leaving two live allowances.
-    assert.equal((await s.call('POST', `/v1/allowances/${b.allowanceId}/permission`, permission())).status, 200);
-    assert.equal(s.allowances.get(a.allowanceId)!.state, 'expired');
+    for (let i = 0; i < 20; i++) {
+      const b = (await owner(s, g.grantId)).keepHome!;
+      assert.equal(b.allowanceId, a.allowanceId);
+      assert.equal(b.ownerToken, a.ownerToken);
+    }
+    assert.equal(s.allowances.all().length, 1, 'twenty-one owner reads stored one allowance, not twenty-one');
+    assert.ok(s.allowances.tokenOk(a.allowanceId, a.ownerToken!));
+    assert.equal((await s.call('POST', `/v1/allowances/${a.allowanceId}/permission`, permission())).status, 200);
     assert.equal((await owner(s, g.grantId)).keepHome, undefined, 'approved: no more keepHome');
   } finally {
     s.close();
