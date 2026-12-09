@@ -65,6 +65,10 @@ test('schedule never overlaps a slow tick and reports a throw', async () => {
   let overlap = false;
   let runs = 0;
   const errors: string[] = [];
+  let resolveThirdRun!: () => void;
+  const thirdRun = new Promise<void>((resolve) => {
+    resolveThirdRun = resolve;
+  });
   schedule('t', 1, 0, async () => {
     running += 1;
     if (running > 1) overlap = true;
@@ -72,10 +76,22 @@ test('schedule never overlaps a slow tick and reports a throw', async () => {
     await new Promise((r) => setTimeout(r, 15));
     running -= 1;
     if (runs === 2) throw new Error('boom');
+    if (runs >= 3) resolveThirdRun();
   }, async (name, e) => void errors.push(`${name}: ${(e as Error).message}`), ac.signal);
-  await new Promise((r) => setTimeout(r, 80));
+  // Wait for the third run instead of sleeping a fixed 80 ms: on a loaded
+  // machine the event loop can starve the 15 ms ticks, so a fixed window
+  // flakes (`ran 2 times` under a full-suite run) even though the scheduler
+  // itself never overlaps. The 5 s bound only fails a genuinely stuck tick.
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`only ${runs} runs in 5 s; the tick never finished three times`)), 5000);
+  });
+  try {
+    await Promise.race([thirdRun, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
   ac.abort();
-  assert.ok(runs >= 3, `ran ${runs} times`);
   assert.equal(overlap, false);
   assert.deepEqual(errors, ['t: boom']);
 });
