@@ -1035,6 +1035,31 @@ test('home_host_gone on a re-open waits; the grant is not ended', async () => {
   assert.equal(r.state.grants[id]!.reopened, true);
 });
 
+test('a 402 on a re-open waits; the grant is not ended', async () => {
+  const r = rig();
+  const { id, leaseId } = await opened(r);
+  r.door.close(leaseId);
+  // The host holding the home raised its price past the fund's tick cap, so its offer is not one the
+  // fund can see or pay; another host fits. The door still pins the home to its holder and its 402
+  // challenge asks the holder's price, which the fund's client will not sign: nothing opens, nothing
+  // is paid, and the answer is a bare 402. That must wait, as home_host_gone does, not end the grant.
+  r.door.offers = [offer({ tickPrice: '25000' }), offer({ offerId: 'otherhost:offer1' })];
+  r.clock.t += 2 * HOUR;
+  r.door.onPay = (path) => (path === '/v1/rent' ? { status: 402, body: {} } : undefined);
+  await r.run();
+  assert.equal(r.door.g(id).state, 'active');
+  assert.equal(r.state.grants[id]!.reopened, false);
+  assert.equal(r.state.grants[id]!.opening, undefined);
+  assert.ok(r.problems.some((p) => p.msg.includes('402')), JSON.stringify(r.problems));
+  // The holder's price comes back under the cap: the re-open goes through.
+  r.door.offers = [offer(), offer({ offerId: 'otherhost:offer1' })];
+  r.door.onPay = undefined;
+  r.clock.t += 6 * 60_000;
+  await r.run();
+  assert.equal(r.state.grants[id]!.reopened, true);
+  assert.notEqual(r.state.grants[id]!.leaseId, leaseId);
+});
+
 // ---- stops ----
 
 test('a stopped grant is never paid', async () => {
