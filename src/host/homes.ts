@@ -217,14 +217,17 @@ export async function pendingGrowthBytes(homesDir: string): Promise<number> {
   return total;
 }
 
+/** Whether one home record is due for removal under the retention rules. */
+export function isSweepDue(rec: HomeRecord, liveHomeIds: Set<string>, now: number): boolean {
+  if (liveHomeIds.has(rec.homeId)) return false;
+  if (!rec.paidOnce) return true;
+  return rec.lastClosedAt !== undefined && rec.lastClosedAt + HOME_RETENTION_MS <= now;
+}
+
 /**
  * Homes to remove: no live lease, and either never paid (a disk left by a failed create or an
  * unpaid lapse) or paid and closed for HOME_RETENTION_MS.
  */
 export function sweepDue(store: HomeStore, liveHomeIds: Set<string>, now: number): HomeRecord[] {
-  return store.all().filter((r) => {
-    if (liveHomeIds.has(r.homeId)) return false;
-    if (!r.paidOnce) return true;
-    return r.lastClosedAt !== undefined && r.lastClosedAt + HOME_RETENTION_MS <= now;
-  });
+  return store.all().filter((r) => isSweepDue(r, liveHomeIds, now));
 }
