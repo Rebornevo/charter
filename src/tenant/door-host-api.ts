@@ -91,7 +91,17 @@ export function doorHostApi(c: DoorClient, offerId?: string, referral?: string):
       const r = a.body as OpenResult;
       // A home opens on the host that holds its disk, whatever offer was named: read which one, before paying.
       if (isHomeImage(job.image) && r.state !== 'closed') {
-        const offer = ((await read(leasePath(r.leaseId))) as { offer?: DoorOffer }).offer;
+        let offer: DoorOffer | undefined;
+        try {
+          offer = ((await read(leasePath(r.leaseId))) as { offer?: DoorOffer }).offer;
+        } catch (e) {
+          // The lease is open on the door and nothing was paid, but the caller never saw its id:
+          // name it, or the lease can neither be renewed nor read once the door answers again.
+          throw new Error(
+            `the door opened lease ${r.leaseId} but reading it back failed (${e instanceof Error ? e.message : String(e)}); ` +
+              `nothing was paid: renew it by id, charter renew --lease ${r.leaseId} --max-intervals <n>`,
+          );
+        }
         if (offer && offer.offerId !== offerId) throw new DoorOfferMovedError(r.leaseId, offer);
       }
       return r;
