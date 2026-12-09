@@ -1,8 +1,9 @@
 #!/bin/bash
 # charter-backup-stream: the forced command behind the Air's backup key on the box.
 # Writes one gzipped tar of the door's data directory, plus the grant fund's state.json and stops.json and
-# the allowance biller's state.json when they exist, to stdout and nothing else. In the tar the door's files
-# are under data/, the fund's under charter-fund/data/ and the biller's under charter-allow/data/.
+# the allowance biller's state.json, stops.json and resolutions.json when they exist, to stdout and
+# nothing else. In the tar the door's files are under data/, the fund's under charter-fund/data/ and
+# the biller's under charter-allow/data/.
 # Never secrets/ (the door's, the fund's or the biller's): the key that runs this can read only what this script sends.
 #
 # authorized_keys line (one line):
@@ -19,7 +20,13 @@ for f in state.json stops.json; do
   if [ -f "$FUND_HOME/data/$f" ]; then fund+=("$(basename "$FUND_HOME")/data/$f"); fi
 done
 if [ ${#fund[@]} -gt 0 ]; then args+=(-C "$(dirname "$FUND_HOME")" "${fund[@]}"); fi
-# Losing the biller's state.json lets it pull or refund twice.
-if [ -f "$ALLOW_HOME/data/state.json" ]; then args+=(-C "$(dirname "$ALLOW_HOME")" "$(basename "$ALLOW_HOME")/data/state.json"); fi
+allow=()
+# Losing the biller's state.json lets it pull or refund twice; stops.json is what Drew stopped, and
+# resolutions.json is what he found on chain for a refund that got no answer. A restore without them
+# resumes a stopped allowance and leaves a held refund held.
+for f in state.json stops.json resolutions.json; do
+  if [ -f "$ALLOW_HOME/data/$f" ]; then allow+=("$(basename "$ALLOW_HOME")/data/$f"); fi
+done
+if [ ${#allow[@]} -gt 0 ]; then args+=(-C "$(dirname "$ALLOW_HOME")" "${allow[@]}"); fi
 cd "$HOME_DIR"
 exec tar -czf - --exclude='data/output/*/*.part' "${args[@]}"
