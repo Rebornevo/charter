@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSeller, NETWORK, protectedRoutes, sellerAddress, keyFile } from "./server.mjs";
-import { buy } from "./buyer.mjs";
+import { buy, DEFAULT_MAX_MICRO, maxMicroFromArgs } from "./buyer.mjs";
 import { breakEvenCallsPerHour, rentPerHourFromOffer, units, cheapestHttpHomeOffer, breakEvenTable } from "./breakeven.mjs";
 
 const PAY_TO = privateKeyToAccount(`0x${"11".repeat(32)}`).address;
@@ -197,4 +197,15 @@ test("the buyer refuses a price far above the example's, and signs nothing", asy
     await dear.close();
     await greedy.close();
   }
+});
+
+test("a repeated --max-micro is refused, not silently resolved first-wins", () => {
+  assert.equal(maxMicroFromArgs([]), DEFAULT_MAX_MICRO);
+  assert.equal(maxMicroFromArgs(["--max-micro", "500000"]), 500000n);
+  assert.equal(maxMicroFromArgs(["--max-micro=500000"]), 500000n);
+  // --max-micro 500000 --max-micro 10000 used to cap at 500000, fifty times the intended cap.
+  assert.throws(() => maxMicroFromArgs(["--max-micro", "500000", "--max-micro", "10000"]), /--max-micro given more than once/);
+  assert.throws(() => maxMicroFromArgs(["--max-micro=500000", "--max-micro=10000"]), /--max-micro given more than once/);
+  assert.throws(() => maxMicroFromArgs(["--max-micro", "500000", "--max-micro=10000"]), /--max-micro given more than once/);
+  assert.throws(() => maxMicroFromArgs(["--max-micro=500000", "--max-micro", "10000"]), /--max-micro given more than once/);
 });

@@ -35,9 +35,15 @@ export function onlyUsdcExact(maxMicro = DEFAULT_MAX_MICRO) {
     );
 }
 
-/** `--max-micro <n>` (or `--max-micro=<n>`): the most one call may cost, micro-USDC. */
+/**
+ * `--max-micro <n>` (or `--max-micro=<n>`): the most one call may cost, micro-USDC. Given twice it
+ * is refused: `--max-micro 500000 --max-micro 10000` used to resolve first-wins and cap at 500000,
+ * fifty times the cap the caller last asked for.
+ */
 export function maxMicroFromArgs(args) {
-  const i = args.findIndex((a) => a === "--max-micro" || a.startsWith("--max-micro="));
+  const hits = args.flatMap((a, i) => (a === "--max-micro" || a.startsWith("--max-micro=") ? [i] : []));
+  if (hits.length > 1) throw new Error("--max-micro given more than once");
+  const i = hits[0] ?? -1;
   if (i === -1) return DEFAULT_MAX_MICRO;
   const raw = args[i].startsWith("--max-micro=") ? args[i].slice(12) : args[i + 1];
   if (!/^\d{1,18}$/.test(raw ?? "") || BigInt(raw) <= 0n) throw new Error("--max-micro takes a positive whole number of micro-USDC, such as 10000");
