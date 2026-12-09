@@ -776,36 +776,42 @@ class Pass {
     let offer: Offer | undefined;
     let full = false;
     let holderWaits = false;
+    const same = isObj(leaseOffer) ? leaseOffer.offerId : undefined;
+    const holder = g.offerId ? hostOfOffer(g.offerId) : typeof same === 'string' ? hostOfOffer(same) : undefined;
+    // The door pins a home to the host holding its disk, whatever offer is named. While that host is
+    // still listed but none of its offers fits a grant (no free home slot, no record, the image gone),
+    // naming another host still opens there: refused by that host, which would end the grant, or
+    // opened past the fund's own eligibility. Wait instead, as for "no offer now": when the holder
+    // fits again the re-open goes there, and when it leaves the offers the door answers
+    // home_host_gone (hidden) or lets a named offer open fresh (dropped). A pinned retry naming
+    // another host waits the same way, its pin kept, so home_in_use detection is only delayed; a
+    // retry pinned to the holder itself still runs, as before.
+    const holderWait = (fits: Offer[]): boolean =>
+      holder !== undefined &&
+      offers.some((o) => hostOfOffer(o.offerId) === holder) &&
+      !fits.some((o) => hostOfOffer(o.offerId) === holder);
     if (pinned) {
       offer = offers.find((o) => o.offerId === pinned.offerId && o.images.includes(home.image));
+      if (holder !== undefined && hostOfOffer(pinned.offerId) !== holder) {
+        holderWaits = holderWait(this.withRoom(offers, home.image, g.grantId).fits);
+      }
     } else {
       const room = this.withRoom(offers, home.image, g.grantId);
       full = room.full;
       const fits = room.fits;
-      const same = isObj(leaseOffer) ? leaseOffer.offerId : undefined;
-      const holder = g.offerId ? hostOfOffer(g.offerId) : typeof same === 'string' ? hostOfOffer(same) : undefined;
       // The holder's own fitting offer before any other host's: the door opens there either way, so the
       // price the fund checks and counts is the holder's, not another host's.
       offer = fits.find((o) => o.offerId === same) ?? fits.find((o) => holder !== undefined && hostOfOffer(o.offerId) === holder) ?? fits[0];
-      // The door pins a home to the host holding its disk, whatever offer is named. While that host is
-      // still listed but none of its offers fits a grant (no free home slot, no record, the image gone),
-      // naming another host still opens there: refused by that host, which would end the grant, or
-      // opened past the fund's own eligibility. Wait instead, as for "no offer now": when the holder
-      // fits again the re-open goes there, and when it leaves the offers the door answers
-      // home_host_gone (hidden) or lets a named offer open fresh (dropped).
-      holderWaits =
-        holder !== undefined &&
-        offers.some((o) => hostOfOffer(o.offerId) === holder) &&
-        !fits.some((o) => hostOfOffer(o.offerId) === holder);
+      holderWaits = holderWait(fits);
     }
     if (!offer || holderWaits) {
       g.nextReadAt = this.t + BACKOFF_MS;
       return this.problem(
         'open',
-        pinned
-          ? `grant ${short(g.grantId)}: an earlier re-open on offer ${pinned.offerId} got no answer and that offer is not listed now; waiting for it, not opening anywhere else`
-          : holderWaits
-            ? `grant ${short(g.grantId)}: its lease closed and the host that holds the home is listed but does not fit a grant now; waiting for it, not opening anywhere else`
+        holderWaits
+          ? `grant ${short(g.grantId)}: its lease closed and the host that holds the home is listed but does not fit a grant now; waiting for it, not opening anywhere else`
+          : pinned
+            ? `grant ${short(g.grantId)}: an earlier re-open on offer ${pinned.offerId} got no answer and that offer is not listed now; waiting for it, not opening anywhere else`
             : `grant ${short(g.grantId)}: its lease closed and ${full ? NO_ROOM_HOST : NO_PROVEN_HOST}`,
       );
     }

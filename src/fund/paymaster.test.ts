@@ -968,6 +968,36 @@ test('a re-open waits while the host holding the home is listed but full, even w
   assert.equal(r.door.paid().filter((p) => p.path === '/v1/rent').at(-1)!.json.offerId, 'hostpub:offer1');
 });
 
+test('a pinned re-open retry waits while the host holding the home is listed but full', async () => {
+  const r = rig();
+  const { id, leaseId } = await opened(r);
+  r.door.close(leaseId);
+  // An earlier re-open named another host while the holder (hostpub) was absent, and its answer was
+  // lost before the door processed it, so the retry is pinned to the other host. The holder is listed
+  // again now but full: the door would still open on hostpub, whose busy refusal would end the grant.
+  r.state.grants[id]!.reopened = true;
+  r.state.grants[id]!.opening = { offerId: 'otherhost:offer1', at: T0 };
+  r.door.offers = [
+    offer({ home: { diskGiB: 2, retentionDays: 7, slots: 2, free: 0 } }),
+    offer({ offerId: 'otherhost:offer1' }),
+  ];
+  r.door.onPay = (path) => (path === '/v1/rent' ? { status: 502, body: { error: 'busy', closedReason: 'busy' } } : undefined);
+  r.clock.t += 2 * HOUR;
+  await r.run();
+  assert.equal(r.door.g(id).state, 'active', 'the grant waits; it does not end on the pinned host refusal');
+  assert.equal(r.door.pays.filter((p) => p.path === '/v1/rent').length, 1, 'the pinned retry is not sent while the holder is listed but full');
+  assert.deepEqual(r.state.grants[id]!.opening, { offerId: 'otherhost:offer1', at: T0 }, 'the pin is kept, so home_in_use detection is delayed, not lost');
+  assert.ok(r.problems.some((p) => p.msg.includes('waiting')), JSON.stringify(r.problems));
+  // A slot frees on the holding host: the pinned retry runs, still naming the other host's offer.
+  r.door.offers = [offer(), offer({ offerId: 'otherhost:offer1' })];
+  r.door.onPay = undefined;
+  r.clock.t += 6 * 60_000;
+  await r.run();
+  assert.equal(r.state.grants[id]!.opening, undefined);
+  assert.equal(r.state.grants[id]!.fundTicks, 2);
+  assert.equal(r.door.paid().filter((p) => p.path === '/v1/rent').at(-1)!.json.offerId, 'otherhost:offer1');
+});
+
 // ---- grants open only on hosts with a record ----
 
 const rec = (leasesFinished: number, more: Record<string, unknown> = {}) => ({ probesPassed: 3, leasesFinished, successRate: 1, new: false, ...more });
