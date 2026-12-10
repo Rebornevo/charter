@@ -48,7 +48,7 @@ Until the wallet is funded the free tools work and the paid ones answer with the
 | `charter_run_python` | one interval | runs a Python script and returns its output |
 | `charter_fetch_pages` | one interval | loads up to five pages and returns their text |
 | `charter_rent_home` | one interval | opens a Linux home with your SSH public keys |
-| `charter_lease` | free | a lease's state, paid time left, SSH address, finished output |
+| `charter_lease` | free | a lease's state, paid time left, SSH address (and a home's onion and https address, when published), finished output |
 | `charter_receipt` | free | a finished job's signed receipt: the SHA-256 of its output, checked before it is returned |
 | `charter_extend` | one interval each | pays the next 1 to 24 intervals of a running lease |
 | `charter_grant_pitch` | free | pitches the grant fund for a home paid by the fund |

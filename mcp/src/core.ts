@@ -303,6 +303,10 @@ export interface LeaseView {
   minutesLeft: number | null;
   /** A home's way in, once the host has published it. */
   ssh?: { host: string; port: number; user: string; how: string };
+  /** A second way in over the Anyone network, when the host publishes one beside a public `ssh`. */
+  onion?: { host: string; port: number; user: string; how: string };
+  /** A home's public https address, on a host whose offer says home.http: what listens on `port` in the home answers at `url`. */
+  http?: { url: string; port: number };
   outputParts: number;
   note?: string;
 }
@@ -372,6 +376,19 @@ export function sshHow(ssh: { host?: unknown; port?: unknown; user?: unknown }):
   return `Plain SSH: ssh -p ${port} tenant@${host}`;
 }
 
+const way = (a: { host?: unknown; port?: unknown; user?: unknown }) => ({ host: String(a.host), port: Number(a.port ?? 22), user: String(a.user ?? 'tenant'), how: sshHow(a) });
+
+/**
+ * A home's https address as a host publishes it (https://<name>, no userinfo, port or path), or undefined: a URL of
+ * any other shape is not repeated.
+ */
+function httpAccess(h: { url?: unknown; port?: unknown } | null | undefined): { url: string; port: number } | undefined {
+  if (typeof h?.url !== 'string' || !h.url.startsWith('https://')) return undefined;
+  const name = h.url.slice('https://'.length);
+  if (!HOSTNAME.test(name) || !name.includes('.') || name.toLowerCase().endsWith('.anyone')) return undefined;
+  return { url: h.url, port: typeof h.port === 'number' && Number.isInteger(h.port) && h.port >= 1 && h.port <= 65535 ? h.port : 8080 };
+}
+
 /** A free read of a lease. */
 export async function lease(d: Pick<Deps, 'get' | 'now'>, leaseId: string): Promise<{ view: LeaseView; raw: any }> {
   if (!LEASE_ID.test(leaseId)) throw new Error('a leaseId is 32 lowercase hex characters');
@@ -382,6 +399,7 @@ export async function lease(d: Pick<Deps, 'get' | 'now'>, leaseId: string): Prom
   if (r.status !== 200 || !l) throw new Error(`the status read answered ${r.status}`);
   const through = typeof l.paidThrough === 'number' ? l.paidThrough : undefined;
   const ssh = l.access?.ssh;
+  const http = httpAccess(l.access?.http);
   const view: LeaseView = {
     leaseId,
     state: String(l.state),
@@ -389,16 +407,9 @@ export async function lease(d: Pick<Deps, 'get' | 'now'>, leaseId: string): Prom
     paidIntervals: Number(l.paidIntervals ?? 0),
     paidThrough: iso(through),
     minutesLeft: through === undefined ? null : Math.round((through - d.now()) / 60_000),
-    ...(ssh?.host
-      ? {
-          ssh: {
-            host: String(ssh.host),
-            port: Number(ssh.port ?? 22),
-            user: String(ssh.user ?? 'tenant'),
-            how: sshHow(ssh),
-          },
-        }
-      : {}),
+    ...(ssh?.host ? { ssh: way(ssh) } : {}),
+    ...(l.access?.onion?.host ? { onion: way(l.access.onion) } : {}),
+    ...(http ? { http } : {}),
     outputParts: Number.isSafeInteger(l.outputParts) && l.outputParts > 0 ? l.outputParts : 0,
     ...(r.body.stopped ? { note: 'stopped by the door' } : {}),
   };
