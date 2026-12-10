@@ -60,7 +60,7 @@ export function telegramClient(token: string, chatId: string, fetchFn: typeof fe
 
 const USAGE = 'usage: /delete <post id or https://x.com/<handle>/status/<id>>';
 const ID = /^\d+$/;
-const URL_RE = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/\s]+\/status\/(\d+)(?:[/?#]\S*)?$/i;
+const URL_RE = /^https?:\/\/(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com\/[^/\s]+\/status\/(\d+)(?:[/?#]\S*)?$/i;
 
 export interface CommandDeps {
   state: StateStore;
