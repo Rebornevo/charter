@@ -432,13 +432,14 @@ async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<numb
   });
   if (positionals.length !== 1) throw new UsageError('status takes <leaseId>');
   const c = await d.client({ doorUrl: doorUrl(values.door, env), maxTickMicro: maxTick(env) });
-  const { lease, offer } = (await read(c, leasePath(positionals[0]!))) as { lease: Lease; offer?: DoorOffer };
+  const { lease, offer, stopped } = (await read(c, leasePath(positionals[0]!))) as { lease: Lease; offer?: DoorOffer; stopped?: boolean };
   if (values.json) {
     const access = validAccess(lease.access);
     d.out(
       JSON.stringify({
         leaseId: lease.id,
         state: lease.state,
+        ...(stopped === true ? { stopped: true } : {}),
         paidIntervals: lease.paidIntervals,
         ...(lease.paidThrough !== undefined ? { paidThrough: lease.paidThrough } : {}),
         ...(lease.closedReason ? { closedReason: lease.closedReason } : {}),
@@ -449,6 +450,8 @@ async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<numb
     return 0;
   }
   for (const line of leaseLines(lease)) d.out(line);
+  // The host may still run the lease to its paid time, but the door refuses every further tick (409 stopped).
+  if (stopped === true) d.out('the door stopped this lease: it takes no further payment');
   if (offer) d.out(`offer ${offer.offerId}, ${formatUsdc(BigInt(offer.tickPrice))} USDC per ${offer.intervalSeconds}s tick`);
   if (lease.access) {
     const line = sshLine(lease.access);
