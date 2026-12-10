@@ -29,8 +29,8 @@ export const DOOR_MAX_TIMEOUT_SECONDS = 300;
 export const HOST_TIMEOUT_MS = 30_000;
 /** A tick that carries a deposit: the facilitator puts the deposit on chain before the host answers. */
 export const DEPOSIT_TICK_TIMEOUT_MS = 60_000;
-/** The most output parts the door reads of one lease (64 parts of 48 KiB: 3 MiB). */
-export const MAX_OUTPUT_PARTS = 64;
+/** The most output parts the door reads of one lease (171 parts of 48 KiB: 8 MiB, the host's own output bound). */
+export const MAX_OUTPUT_PARTS = 171;
 /** A pending deposit is checked against the chain at most this often per host. */
 export const PENDING_CHECK_MS = 15_000;
 

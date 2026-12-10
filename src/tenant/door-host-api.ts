@@ -6,8 +6,8 @@ import type { JobSpec, Lease, Micro } from '../types.js';
 import { HostError, type HostApi, type OpenResult, type OutputPart, type TickResult } from './host-api.js';
 import type { LeaseOffer } from './run-lease.js';
 
-/** The most output parts the door serves of one lease. */
-const MAX_OUTPUT_PARTS = 64;
+/** The most output parts the door serves of one lease: the host accepts outputs up to 8 MiB in 48 KiB parts, so 171. */
+const MAX_OUTPUT_PARTS = 171;
 
 /** An offer as the door shows it: what `GET /v1/offers` lists and a lease's status carries. `tickPrice` is what the renter pays. */
 export interface DoorOffer {
