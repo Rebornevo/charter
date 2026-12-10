@@ -1,7 +1,52 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isLive, leaseTickPrice } from '../lease.js';
 import type { Lease, Micro } from '../types.js';
+
+const LOCK_TIMEOUT_MS = 5_000;
+const LOCK_STALE_MS = 5_000;
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+  Atomics.wait(SLEEP_BUF, 0, 0, ms);
+}
+
+function withFileLock(file: string, fn: () => void): void {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  let fd: number | undefined;
+  for (;;) {
+    try {
+      fd = openSync(lock, 'wx', 0o600);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) unlinkSync(lock);
+      } catch {
+        // lock already released by another process
+      }
+      if (Date.now() >= deadline) throw new Error(`timed out waiting for store lock ${lock}`);
+      sleepSync(5);
+    }
+  }
+  try {
+    fn();
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // ignore close error
+      }
+    }
+    try {
+      unlinkSync(lock);
+    } catch {
+      // ignore unlink error
+    }
+  }
+}
 
 /**
  * Leases keyed by id. With a file path every read goes back to disk, so the
@@ -36,13 +81,19 @@ export class LeaseStore {
   }
 
   put(l: Lease): void {
-    const map = this.load();
-    map.set(l.id, l);
-    if (!this.file) return;
-    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.tmp-${process.pid}`;
-    writeFileSync(tmp, JSON.stringify([...map.values()]), { mode: 0o600 });
-    renameSync(tmp, this.file);
+    if (!this.file) {
+      this.mem.set(l.id, l);
+      return;
+    }
+    const file = this.file;
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    withFileLock(file, () => {
+      const map = this.load();
+      map.set(l.id, l);
+      const tmp = `${file}.tmp-${process.pid}`;
+      writeFileSync(tmp, JSON.stringify([...map.values()]), { mode: 0o600 });
+      renameSync(tmp, file);
+    });
   }
 }
 
