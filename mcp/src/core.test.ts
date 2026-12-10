@@ -162,6 +162,79 @@ test('rent pays one interval on the first fitting offer and books it against the
   assert.equal(d.spend.spent('2026-11-18'), 7000n);
 });
 
+test('renting a returning home succeeds when the door pins it to a dearer listed host within maxHour, and releases unused reservation when opened cheaper', async () => {
+  const cheap = { ...OFFER, offerId: 'host:cheap', tickPrice: '5000', home: { slots: 1, free: 1 } };
+  const pinned = { ...OFFER, offerId: 'host:pinned', tickPrice: '9000', home: { slots: 1, free: 1 } };
+  const routes = { '/v1/offers': { status: 200, body: [cheap, pinned] } };
+
+  // Returning home: the door prices the 402 at host:pinned (9000), above firstFitOffer's 5000.
+  let askedLimit = 0n;
+  const returning = fake(routes, (_path, _json) => {
+    if (askedLimit < 9000n) throw new PayError('no payment option within limit', false);
+    return {
+      status: 200,
+      paid: 9000n,
+      body: { leaseId: ID, state: 'running', paidIntervals: 1, paidThrough: Date.UTC(2026, 10, 18, 13), offer: pinned },
+      tx: '0xpinned',
+    };
+  }, { maxHour: 10_000n });
+  const origPay = returning.pay!;
+  returning.pay = async (path, json, limit) => {
+    askedLimit = limit;
+    return origPay(path, json, limit);
+  };
+  const r1 = await rent(returning, { home: { sshKeys: ['ssh-ed25519 AAAA one'] } });
+  assert.equal(r1.offerId, 'host:pinned');
+  assert.equal(r1.paidUsdc, '0.009');
+  assert.equal(returning.spend.spent('2026-11-18'), 9000n);
+
+  // Fresh home: the door opens on host:cheap (5000); the excess 4000 reservation is released back to the day's book.
+  const fresh = fake(routes, () => ({
+    status: 200,
+    paid: 5000n,
+    body: { leaseId: ID, state: 'running', paidIntervals: 1, paidThrough: Date.UTC(2026, 10, 18, 13), offer: cheap },
+    tx: '0xcheap',
+  }), { maxHour: 10_000n });
+  const r2 = await rent(fresh, { home: { sshKeys: ['ssh-ed25519 AAAA two'] } });
+  assert.equal(r2.offerId, 'host:cheap');
+  assert.equal(r2.paidUsdc, '0.005');
+  assert.equal(fresh.spend.spent('2026-11-18'), 5000n);
+
+  // Tight remaining day budget (6000 left: >= cheap 5000, < ceiling 9000): reservation clamps to 6000 so a
+  // fresh home at 5000 still succeeds while a returning home pinned to 9000 is refused without signing.
+  let tightLimit = 0n;
+  const tightFresh = fake(routes, () => ({
+    status: 200,
+    paid: 5000n,
+    body: { leaseId: ID, state: 'running', paidIntervals: 1, paidThrough: Date.UTC(2026, 10, 18, 13), offer: cheap },
+    tx: '0xtight',
+  }), { maxHour: 10_000n, maxDay: 10_000n });
+  tightFresh.spend.reserve('2026-11-18', 4000n);
+  const origTightPay = tightFresh.pay!;
+  tightFresh.pay = async (path, json, limit) => {
+    tightLimit = limit;
+    return origTightPay(path, json, limit);
+  };
+  const r3 = await rent(tightFresh, { home: { sshKeys: ['ssh-ed25519 AAAA three'] } });
+  assert.equal(tightLimit, 6000n);
+  assert.equal(r3.offerId, 'host:cheap');
+  assert.equal(r3.paidUsdc, '0.005');
+  assert.equal(tightFresh.spend.spent('2026-11-18'), 9000n);
+
+  const tightPinned = fake(routes, () => {
+    throw new PayError('no payment option within limit', false);
+  }, { maxHour: 10_000n, maxDay: 10_000n });
+  tightPinned.spend.reserve('2026-11-18', 4000n);
+  await assert.rejects(rent(tightPinned, { home: { sshKeys: ['ssh-ed25519 AAAA four'] } }), /no payment option within limit/);
+  assert.equal(tightPinned.spend.spent('2026-11-18'), 4000n);
+
+  // When even firstFitOffer (5000) exceeds remaining day budget (1000 left), CapError names 0.005 without sending.
+  await assert.rejects(
+    rent(tightFresh, { home: { sshKeys: ['ssh-ed25519 AAAA five'] } }),
+    (e) => e instanceof CapError && /0.009 of 0.01 USDC spent today.*costs 0.005/.test(e.message),
+  );
+});
+
 test('a price over the hourly cap is refused before anything is sent', async () => {
   const d = fake({ '/v1/offers': offers }, rentOk, { maxHour: 6999n });
   await assert.rejects(rent(d, { python: { script: 'x' } }), (e) => e instanceof CapError && /over this server's cap of 0.006999/.test(e.message));
