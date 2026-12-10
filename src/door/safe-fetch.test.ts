@@ -189,6 +189,15 @@ test('safeFetch refuses a declared content-length over maxBytes and passes one a
   }
 });
 
+test('safeFetch times out a resolver that never answers', async () => {
+  const start = Date.now();
+  await refusedWith(
+    safeFetch('https://host.example/x', { timeoutMs: 50 }, { resolve: () => new Promise<string[]>(() => {}) }),
+    'timeout',
+  );
+  assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
+});
+
 test('safeFetch times out a host that never answers', async () => {
   const s = await server(() => undefined);
   try {

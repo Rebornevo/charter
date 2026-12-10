@@ -117,85 +117,115 @@ export async function safeFetch(input: string | URL | Request, init: SafeFetchIn
   const url = parse(input instanceof Request ? input.url : String(input), deps.allowHttp ?? false);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const blocked = deps.blocked ?? blockedAddress;
-  let addrs: string[];
-  if (isIP(host)) addrs = [host];
-  else {
-    try {
-      addrs = await (deps.resolve ?? systemResolve)(host);
-    } catch {
-      throw new SafeFetchError('bad_url', 'does not resolve');
-    }
-  }
-  if (addrs.length === 0 || addrs.some((a) => blocked(a))) throw new SafeFetchError('bad_url', 'resolves inward');
-
+  // The timer and the caller's signal start before resolution: a hanging resolver must not bypass
+  // the timeout the caller asked for (timeoutMs covers "the whole call, body included"). A ref'd
+  // setTimeout, not AbortSignal.timeout: that signal's timer is unref'd, so with nothing else keeping
+  // the loop alive (a hanging resolver in a bare run) it never fires and the call never settles at
+  // all — on Node 22 the test runner cancels the call instead of timing it out. The timer is cleared
+  // on every exit below, so a settled call never holds the process open.
   const req = new Request(input, rest);
-  const body = req.body ? Buffer.from(await req.arrayBuffer()) : undefined;
-  const timer = AbortSignal.timeout(timeoutMs);
-  const signal = AbortSignal.any([req.signal, timer]);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new SafeFetchError('timeout')), timeoutMs);
+  const signal = AbortSignal.any([req.signal, timeout.signal]);
   const why = (): unknown => (req.signal.aborted ? req.signal.reason : new SafeFetchError('timeout'));
-  const headers: Record<string, string> = {};
-  req.headers.forEach((v, k) => void (headers[k] = v));
-  delete headers.host;
-  if (body) headers['content-length'] = String(body.length);
-  // Hands the connection only the addresses checked above, whatever it asks for.
-  const lookup = ((_name: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) => {
-    const all = addrs.map((address) => ({ address, family: isIP(address) }));
-    if (opts.all) cb(null, all);
-    else cb(null, all[0]!.address, all[0]!.family);
-  }) as unknown as LookupFunction;
-
-  return new Promise<Response>((resolve, reject) => {
-    if (signal.aborted) return reject(why());
-    let res: IncomingMessage | undefined;
-    const r = (url.protocol === 'https:' ? httpsRequest : httpRequest)({
-      protocol: url.protocol,
-      hostname: host,
-      port: url.port || undefined,
-      path: url.pathname + url.search,
-      method: req.method,
-      headers,
-      lookup,
-      agent: false,
-      ...(url.protocol === 'https:' && !isIP(host) ? { servername: host } : {}),
-    });
-    const onAbort = (): void => {
-      const e = why();
-      if (res) res.destroy(e as Error);
-      else r.destroy(e as Error);
-      reject(e);
-    };
-    const done = (): void => signal.removeEventListener('abort', onAbort);
-    signal.addEventListener('abort', onAbort, { once: true });
-    r.on('error', (e) => {
-      done();
-      reject(signal.aborted ? why() : e);
-    });
-    r.on('response', (m) => {
-      res = m;
-      const status = m.statusCode ?? 0;
-      const refuse = (e: Error): void => {
-        done();
-        m.destroy();
-        reject(e);
-      };
-      if (REDIRECTS.has(status)) return refuse(new SafeFetchError('redirect', `${status} to ${m.headers.location ?? '(none)'}`));
-      const declared = Number(m.headers['content-length']);
-      if (Number.isFinite(declared) && declared > maxBytes) return refuse(new SafeFetchError('too_large', `${declared} bytes declared`));
+  try {
+    if (signal.aborted) throw why();
+    let addrs: string[];
+    if (isIP(host)) addrs = [host];
+    else {
       try {
-        const h = new Headers();
-        for (let i = 0; i + 1 < m.rawHeaders.length; i += 2) h.append(m.rawHeaders[i]!, m.rawHeaders[i + 1]!);
-        if (NULL_BODY.has(status)) {
-          m.resume();
-          m.on('end', done);
-          return resolve(new Response(null, { status, statusText: m.statusMessage, headers: h }));
-        }
-        resolve(new Response(capped(m, maxBytes, done, () => (signal.aborted ? why() : undefined)), { status, statusText: m.statusMessage, headers: h }));
-      } catch (e) {
-        refuse(e as Error);
+        addrs = await Promise.race([
+          (deps.resolve ?? systemResolve)(host),
+          new Promise<never>((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(why()), { once: true });
+          }),
+        ]);
+      } catch {
+        if (signal.aborted) throw why();
+        throw new SafeFetchError('bad_url', 'does not resolve');
       }
+    }
+    if (addrs.length === 0 || addrs.some((a) => blocked(a))) throw new SafeFetchError('bad_url', 'resolves inward');
+
+    const body = req.body ? Buffer.from(await req.arrayBuffer()) : undefined;
+    const headers: Record<string, string> = {};
+    req.headers.forEach((v, k) => void (headers[k] = v));
+    delete headers.host;
+    if (body) headers['content-length'] = String(body.length);
+    // Hands the connection only the addresses checked above, whatever it asks for.
+    const lookup = ((_name: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) => {
+      const all = addrs.map((address) => ({ address, family: isIP(address) }));
+      if (opts.all) cb(null, all);
+      else cb(null, all[0]!.address, all[0]!.family);
+    }) as unknown as LookupFunction;
+
+    const p = new Promise<Response>((resolve, reject) => {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        return reject(why());
+      }
+      let res: IncomingMessage | undefined;
+      const r = (url.protocol === 'https:' ? httpsRequest : httpRequest)({
+        protocol: url.protocol,
+        hostname: host,
+        port: url.port || undefined,
+        path: url.pathname + url.search,
+        method: req.method,
+        headers,
+        lookup,
+        agent: false,
+        ...(url.protocol === 'https:' && !isIP(host) ? { servername: host } : {}),
+      });
+      const onAbort = (): void => {
+        const e = why();
+        if (res) res.destroy(e as Error);
+        else r.destroy(e as Error);
+        reject(e);
+        done();
+      };
+      // The timer lives until the call is fully over, body included: clearing it here (and only
+      // here) keeps the timeout covering a stalled body, while a settled call never holds the
+      // process open past its end.
+      const done = (): void => {
+        signal.removeEventListener('abort', onAbort);
+        clearTimeout(timer);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      r.on('error', (e) => {
+        done();
+        reject(signal.aborted ? why() : e);
+      });
+      r.on('response', (m) => {
+        res = m;
+        const status = m.statusCode ?? 0;
+        const refuse = (e: Error): void => {
+          done();
+          m.destroy();
+          reject(e);
+        };
+        if (REDIRECTS.has(status)) return refuse(new SafeFetchError('redirect', `${status} to ${m.headers.location ?? '(none)'}`));
+        const declared = Number(m.headers['content-length']);
+        if (Number.isFinite(declared) && declared > maxBytes) return refuse(new SafeFetchError('too_large', `${declared} bytes declared`));
+        try {
+          const h = new Headers();
+          for (let i = 0; i + 1 < m.rawHeaders.length; i += 2) h.append(m.rawHeaders[i]!, m.rawHeaders[i + 1]!);
+          if (NULL_BODY.has(status)) {
+            m.resume();
+            m.on('end', done);
+            return resolve(new Response(null, { status, statusText: m.statusMessage, headers: h }));
+          }
+          resolve(new Response(capped(m, maxBytes, done, () => (signal.aborted ? why() : undefined)), { status, statusText: m.statusMessage, headers: h }));
+        } catch (e) {
+          refuse(e as Error);
+        }
+      });
+      r.end(body);
     });
-    r.end(body);
-  });
+    return p;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
 }
 
 /** The body as a stream that errors with too_large, and drops the connection, once it passes `maxBytes`. */
