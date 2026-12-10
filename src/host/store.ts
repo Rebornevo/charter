@@ -1,28 +1,69 @@
+import { randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isLive, leaseTickPrice } from '../lease.js';
 import type { Lease, Micro } from '../types.js';
 
-const LOCK_TIMEOUT_MS = 5_000;
-const LOCK_STALE_MS = 5_000;
+const LOCK_TIMEOUT_MS = 10_000;
+const LOCK_STALE_MS = 30_000;
 const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
 
 function sleepSync(ms: number): void {
   Atomics.wait(SLEEP_BUF, 0, 0, ms);
 }
 
+function pidAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function readLock(lock: string): { pid: number; nonce: string } | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(lock, 'utf8')) as { pid?: unknown; nonce?: unknown };
+    if (typeof parsed.pid === 'number' && typeof parsed.nonce === 'string') {
+      return { pid: parsed.pid, nonce: parsed.nonce };
+    }
+  } catch {
+    // lock missing, torn, or mid-write
+  }
+  return undefined;
+}
+
 function withFileLock(file: string, fn: () => void): void {
   const lock = `${file}.lock`;
+  const nonce = randomBytes(8).toString('hex');
+  const payload = JSON.stringify({ pid: process.pid, nonce });
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
-  let fd: number | undefined;
   for (;;) {
+    let fd: number | undefined;
     try {
       fd = openSync(lock, 'wx', 0o600);
+      writeFileSync(fd, payload);
+      closeSync(fd);
+      fd = undefined;
       break;
     } catch (e) {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {
+          // ignore close error
+        }
+      }
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) unlinkSync(lock);
+        const holder = readLock(lock);
+        const ageMs = Date.now() - statSync(lock).mtimeMs;
+        if (holder && !pidAlive(holder.pid)) {
+          unlinkSync(lock);
+        } else if (!holder && ageMs > LOCK_STALE_MS) {
+          unlinkSync(lock);
+        }
       } catch {
         // lock already released by another process
       }
@@ -33,15 +74,8 @@ function withFileLock(file: string, fn: () => void): void {
   try {
     fn();
   } finally {
-    if (fd !== undefined) {
-      try {
-        closeSync(fd);
-      } catch {
-        // ignore close error
-      }
-    }
     try {
-      unlinkSync(lock);
+      if (readLock(lock)?.nonce === nonce) unlinkSync(lock);
     } catch {
       // ignore unlink error
     }
