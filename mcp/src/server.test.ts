@@ -157,7 +157,7 @@ test('a 402 that asks more than the price read beforehand is never signed, even 
 test('charter_rent_home pays a returning home pinned to a dearer listed host within maxHour, books only what was signed when cheaper, and refuses above the listed home ceiling', async () => {
   const cheap = { ...OFFER, offerId: 'host:cheap', tickPrice: '5000', home: { diskGiB: 2, retentionDays: 7, slots: 2, free: 1 } };
   const pinned = { ...OFFER, offerId: 'host:pinned', tickPrice: '9000', home: { diskGiB: 2, retentionDays: 7, slots: 2, free: 1 } };
-  const keys = ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake me'];
+  const keys = ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL6GHRl6kuACvtyvt4Dact1/vOFOty0ZmRPBMUeSCR2k test@charter'];
 
   // Returning home pinned to host:pinned (9000 > cheap's 5000).
   const o1 = options({ maxHour: 10_000n });

@@ -560,7 +560,6 @@ test('the door\'s 409 busy is a payment already in flight, not a full machine; t
   await assert.rejects(rent(full, { python: { script: 'x' } }), /every slot is taken/);
 });
 
-const KEY = 'ssh-ed25519 AAAA one';
 
 test('pitch posts to /v1/grants and returns the token', async () => {
   const d = fake({}, rentOk);
