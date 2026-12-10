@@ -23,7 +23,7 @@ export interface HomeWebDeps {
 }
 
 /** Headers that belong to one connection, not to the request or the answer. */
-const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
+const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'upgrade']);
 
 function note(res: ServerResponse, status: number, text: string): void {
   if (res.headersSent) return void res.destroy();
@@ -32,8 +32,15 @@ function note(res: ServerResponse, status: number, text: string): void {
 }
 
 function passed(headers: IncomingMessage['headers']): Record<string, string | string[]> {
+  const skip = new Set(HOP);
+  const conn = headers.connection;
+  const connRaw = Array.isArray(conn) ? conn.join(',') : (conn ?? '');
+  for (const token of connRaw.split(',')) {
+    const name = token.trim().toLowerCase();
+    if (name) skip.add(name);
+  }
   const out: Record<string, string | string[]> = {};
-  for (const [k, v] of Object.entries(headers)) if (v !== undefined && !HOP.has(k)) out[k] = v;
+  for (const [k, v] of Object.entries(headers)) if (v !== undefined && !skip.has(k.toLowerCase())) out[k] = v;
   return out;
 }
 
@@ -67,7 +74,12 @@ export function homeWebHandler(deps: HomeWebDeps): RequestListener {
     const id = homeIdOfWebName(req.headers.host, deps.domain);
     const home = id === undefined ? undefined : deps.lookup(id);
     if (id === undefined) {
-      const url = new URL(req.url ?? '/', 'http://router');
+      let url: URL;
+      try {
+        url = new URL(req.url ?? '/', 'http://router');
+      } catch {
+        return note(res, 400, 'Bad request.');
+      }
       if (url.pathname === '/ask') {
         const ok = webAsk(deps, url.searchParams.get('domain') ?? undefined);
         return note(res, ok ? 200 : 404, ok ? 'ok' : 'There is no home at this name.');

@@ -271,3 +271,38 @@ test('a client that disconnects mid-stream releases the upstream connection to t
     await new Promise((x) => home.close(x));
   }
 });
+
+test('malformed request URL on non-home host answers 400 instead of throwing', async () => {
+  const r = await router(() => undefined);
+  try {
+    const res = await call(r.port, '127.0.0.1', { path: '//[invalid' });
+    assert.equal(res.status, 400);
+  } finally {
+    await r.close();
+  }
+});
+
+test('headers named in Connection are stripped as hop-by-hop in both directions', async () => {
+  let seenHeaders: Record<string, string | string[] | undefined> = {};
+  const up = createServer((req, res) => {
+    seenHeaders = req.headers;
+    res.writeHead(200, { connection: 'x-up-secret', 'x-up-secret': 'drop', 'x-keep': 'yes' });
+    res.end('ok');
+  });
+  await new Promise<void>((resolve) => up.listen(0, '127.0.0.1', resolve));
+  const upPort = (up.address() as AddressInfo).port;
+  const r = await router(() => ({ port: upPort }));
+  try {
+    const res = await call(r.port, NAME, {
+      headers: { connection: 'x-req-secret, keep-alive', 'x-req-secret': 'drop', 'x-pass': 'ok' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(seenHeaders['x-req-secret'], undefined);
+    assert.equal(seenHeaders['x-pass'], 'ok');
+    assert.equal(res.headers['x-up-secret'], undefined);
+    assert.equal(res.headers['x-keep'], 'yes');
+  } finally {
+    await r.close();
+    await new Promise<void>((resolve) => up.close(() => resolve()));
+  }
+});
