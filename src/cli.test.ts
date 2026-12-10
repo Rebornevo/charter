@@ -367,6 +367,35 @@ test('referral with no address exits 2 with usage', async () => {
   assert.match(two.err, /referral takes <address>/);
 });
 
+test('status on a home prints the onion way in and the https address the host published', async () => {
+  const onion = `${'x'.repeat(56)}.anyone`;
+  const ssh = { host: '203.0.113.7', port: 22003, user: 'tenant' };
+  const statusWith = async (access: unknown) => {
+    const door = fakeDoor({ paidIntervals: 2, clock: { t: 1_000_000 } });
+    const get = door.client.get;
+    door.client.get = async (path) => {
+      const a = await get(path);
+      return path === `/v1/leases/${LEASE}` ? { ...a, body: { ...a.body, lease: { ...a.body.lease, access } } } : a;
+    };
+    const r = await cli(['status', LEASE], {}, door);
+    assert.equal(r.code, 0, r.err);
+    return r.out.split('\n');
+  };
+  const full = await statusWith({ ssh, onion: { host: onion, port: 22, user: 'tenant' }, http: { url: 'https://habc123.homes.example.com', port: 8080 } });
+  assert.ok(full.includes('ssh -p 22003 tenant@203.0.113.7'), full.join('\n'));
+  assert.ok(full.some((l) => l.includes(`tenant@${onion}`) && l.includes('ProxyCommand')), full.join('\n'));
+  assert.ok(full.includes('https://habc123.homes.example.com (port 8080 in the home)'), full.join('\n'));
+
+  const plain = await statusWith({ ssh });
+  assert.equal(plain.at(-1), 'ssh -p 22003 tenant@203.0.113.7', 'an ssh-only home prints what it printed before');
+  for (const url of ['http://habc.example.com', 'https://u:p@habc.example.com', 'https://habc.example.com/x', 'https://-x.example.com', 'https://h.anyone', 'javascript:alert(1)', 42]) {
+    const out = await statusWith({ ssh, http: { url, port: 8080 } });
+    assert.equal(out.at(-1), 'ssh -p 22003 tenant@203.0.113.7', `no https address printed: ${String(url)}`);
+  }
+  const publicOnion = await statusWith({ ssh, onion: { host: '198.51.100.9', port: 22, user: 'tenant' } });
+  assert.equal(publicOnion.at(-1), 'ssh -p 22003 tenant@203.0.113.7', 'a public host in the onion slot is not printed');
+});
+
 test('address prints the key file\'s address', async () => {
   const r = await cli(['address'], { CHARTER_KEY_FILE: keyFile(`0x${KEY_HEX}`) });
   assert.equal(r.code, 0, r.err);

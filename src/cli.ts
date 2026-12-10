@@ -400,6 +400,29 @@ async function renewCommand(rest: string[], env: Env, d: CliDeps): Promise<numbe
   return printResult(d, r, values.json);
 }
 
+/**
+ * The other ways into a home the host published beside `access.ssh`: the onion login (only for a real onion
+ * name, through sshLine) and the public https address (only https://<name>, as the MCP server keeps it). A
+ * shape outside those rules is host-sent text and is not printed.
+ */
+function moreAccessLines(a: HomeAccess): string[] {
+  const lines: string[] = [];
+  const onion = a.onion;
+  if (typeof onion?.host === 'string' && ONION.test(onion.host)) {
+    const line = sshLine({ ssh: onion });
+    if (line) lines.push(line);
+  }
+  const url = a.http?.url;
+  if (typeof url === 'string' && url.startsWith('https://')) {
+    const name = url.slice('https://'.length);
+    if (HOSTNAME.test(name) && name.includes('.') && !name.toLowerCase().endsWith('.anyone')) {
+      const port = a.http?.port;
+      lines.push(`${url} (port ${typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 8080} in the home)`);
+    }
+  }
+  return lines;
+}
+
 async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<number> {
   const { values, positionals } = parseArgs({
     args: rest,
@@ -430,6 +453,7 @@ async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<numb
   if (lease.access) {
     const line = sshLine(lease.access);
     if (line) d.out(line);
+    for (const extra of moreAccessLines(lease.access)) d.out(extra);
   }
   return 0;
 }
