@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSeller, NETWORK, protectedRoutes, sellerAddress, keyFile } from "./server.mjs";
-import { accountFromArgs, buy } from "./buyer.mjs";
+import { accountFromArgs, buy, DEFAULT_MAX_MICRO, maxMicroFromArgs } from "./buyer.mjs";
 import { breakEvenCallsPerHour, parseRent, rentPerHourFromOffer, units, cheapestHttpHomeOffer, breakEvenTable } from "./breakeven.mjs";
 
 const PAY_TO = privateKeyToAccount(`0x${"11".repeat(32)}`).address;
@@ -229,4 +229,31 @@ test("a settlement failure never serves the answer", async () => {
     await other.close();
     await failing.close();
   }
+});
+
+test("the buyer refuses a price far above the example's, and signs nothing", async () => {
+  const greedy = await stubFacilitator();
+  const dear = await createSeller({ payTo: PAY_TO, price: "$0.50", facilitatorUrl: greedy.url, ledgerPath: ledger, log: () => {} });
+  const addr = await dear.listen(0, "127.0.0.1");
+  try {
+    await assert.rejects(buy(`http://127.0.0.1:${addr.port}/v1/hello`, { account: BUYER }), /filtered out|no payment|policy/i);
+    assert.equal(greedy.calls.filter((c) => c.url === "/verify" || c.url === "/settle").length, 0, "nothing was signed");
+    // The cap is the caller's to raise, explicitly.
+    const out = await buy(`http://127.0.0.1:${addr.port}/v1/hello`, { account: BUYER, maxMicro: 500000n });
+    assert.equal(out.status, 200);
+  } finally {
+    await dear.close();
+    await greedy.close();
+  }
+});
+
+test("a repeated --max-micro is refused, not silently resolved first-wins", () => {
+  assert.equal(maxMicroFromArgs([]), DEFAULT_MAX_MICRO);
+  assert.equal(maxMicroFromArgs(["--max-micro", "500000"]), 500000n);
+  assert.equal(maxMicroFromArgs(["--max-micro=500000"]), 500000n);
+  // --max-micro 500000 --max-micro 10000 used to cap at 500000, fifty times the intended cap.
+  assert.throws(() => maxMicroFromArgs(["--max-micro", "500000", "--max-micro", "10000"]), /--max-micro given more than once/);
+  assert.throws(() => maxMicroFromArgs(["--max-micro=500000", "--max-micro=10000"]), /--max-micro given more than once/);
+  assert.throws(() => maxMicroFromArgs(["--max-micro", "500000", "--max-micro=10000"]), /--max-micro given more than once/);
+  assert.throws(() => maxMicroFromArgs(["--max-micro=500000", "--max-micro", "10000"]), /--max-micro given more than once/);
 });

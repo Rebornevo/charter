@@ -88,7 +88,9 @@ node buyer.mjs <access.http.url>/v1/hello --key-file ~/buyer.key   # e.g. https:
 # wallet 0x…  /  HTTP 200  /  {"hello":"stranger",...}  /  settlement: { "success": true, "transaction": "0x…", "network": "eip155:8453" }
 ```
 
-The buyer needs USDC on Base; no approval is required. A wallet without funds gets the facilitator's reason back in the
+The buyer signs only `exact` in USDC on Base, and never more than $0.01 for one call (`--max-micro <micro-USDC>`
+raises or lowers that cap); a seller quoting more is refused before anything is signed. The buyer needs USDC on
+Base; no approval is required. A wallet without funds gets the facilitator's reason back in the
 `402`. For an unfunded buyer it is the `error` field of the base64 `PAYMENT-REQUIRED` header, for a refused settlement it is
 the `errorReason` in `PAYMENT-RESPONSE`; the JSON body carries no price list; see "What was checked live".
 
