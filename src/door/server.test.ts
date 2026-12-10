@@ -2314,6 +2314,42 @@ test('GET /openapi.json describes the paid rent route for x402 indexes, with the
   }
 });
 
+test('GET /openapi.json documents GET /v1/door and GET /v1/recent as free routes', async () => {
+  const d = await start(fakeHost());
+  try {
+    const doc = (await (await d.get('/openapi.json')).json()) as {
+      paths: Record<string, Record<string, {
+        operationId?: string;
+        security?: unknown[];
+        'x-payment-info'?: unknown;
+        responses: Record<string, { content: { 'application/json': { schema: {
+          type?: string;
+          properties?: Record<string, unknown>;
+          required?: string[];
+          items?: { type?: string; properties?: Record<string, unknown>; required?: string[] };
+        } } } }>;
+      }>>;
+    };
+    // /v1/door names the payee and the receipt signer an agent checks before paying (src/door/server.ts:520).
+    const door = doc.paths['/v1/door']!.get!;
+    assert.deepEqual(door.security, [], 'GET /v1/door is public');
+    assert.equal(door['x-payment-info'], undefined);
+    const door200 = door.responses['200']!.content['application/json'].schema;
+    assert.deepEqual(door200.required, ['payTo', 'network']);
+    for (const f of ['payTo', 'network', 'payer', 'receiptSigner', 'referral']) assert.ok(door200.properties![f], `door 200 carries ${f}`);
+    // /v1/recent lists the 12 newest leases a renter paid for (src/door/server.ts:787).
+    const recent = doc.paths['/v1/recent']!.get!;
+    assert.deepEqual(recent.security, [], 'GET /v1/recent is public');
+    assert.equal(recent['x-payment-info'], undefined);
+    const recent200 = recent.responses['200']!.content['application/json'].schema;
+    assert.equal(recent200.type, 'array');
+    assert.deepEqual(recent200.items!.required, ['id', 'createdAt', 'ticks']);
+    for (const f of ['id', 'createdAt', 'ticks', 'payer', 'state', 'landing']) assert.ok(recent200.items!.properties![f], `recent item carries ${f}`);
+  } finally {
+    d.close();
+  }
+});
+
 test('GET /openapi.json names a reachable contact: the repo issues always, an email only when the door is given one', async () => {
   const plain = await start(fakeHost());
   try {
