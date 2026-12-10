@@ -201,6 +201,22 @@ test('rent refuses an offer dearer than CHARTER_MAX_TICK before opening anything
   assert.equal(door.built[0]!.doorUrl, 'https://d.example');
 });
 
+test('rent --json names the lease a moved home open created when the holder is over CHARTER_MAX_TICK', async () => {
+  const keys = join(mkdtempSync(join(tmpdir(), 'charter-cli-')), 'keys.pub');
+  writeFileSync(keys, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl a@b\n');
+  const clock = { t: 1_000_000 };
+  // The named offer is under the cap; the door opens the home on its holder (HOST:o1, 7000), over it.
+  const door = fakeDoor({ clock, offers: [offer(`${OTHER}:cheap`, { tickPrice: '5000', home: { diskGiB: 2, retentionDays: 7, slots: 1, free: 1 } })] });
+  const r = await cli(['rent', '--offer', `${OTHER}:cheap`, '--home', keys, '--max-intervals', '1', '--json'],
+    { CHARTER_KEY_FILE: keyFile(), CHARTER_MAX_TICK: '6000' }, door, clock);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /above CHARTER_MAX_TICK/);
+  // The open already happened and nothing was paid: the lease id must reach the caller, so it can
+  // renew that lease (after raising the cap) instead of opening another.
+  assert.match(r.err, new RegExp(LEASE));
+  assert.deepEqual(door.paid, []);
+});
+
 test('a key file that is not a hex key is refused without printing it', async () => {
   const r = await cli(['renew', '--lease', LEASE, '--max-intervals', '1'], { CHARTER_KEY_FILE: keyFile('not a key secret-ish\n') });
   assert.equal(r.code, 1);

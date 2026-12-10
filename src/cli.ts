@@ -352,7 +352,9 @@ async function rentCommand(rest: string[], env: Env, d: CliDeps): Promise<number
   } catch (e) {
     if (!(e instanceof DoorOfferMovedError)) throw e;
     // Nothing is paid yet: the lease waits for its first tick on the host that holds the home.
-    if (!values.json) d.err(e.message);
+    // Said on stderr even with --json: if the holder is over the cap, this is the only place the
+    // opened lease's id reaches the caller.
+    d.err(e.message);
     checkPrice(e.offer, cap);
     r = await continueLease(api, leaseOfferOf(e.offer), e.leaseId, opts);
   }
