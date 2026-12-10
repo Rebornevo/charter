@@ -30,10 +30,11 @@ function usage() {
 /** The option names a signature takes; the brackets of optional options are dropped. */
 const optionsOf = (signature) => signature.replace(/[|[\]]/g, '').split(/\s+/);
 
-test('the skill pins the charter-mcp this repository publishes', () => {
-  const [major, minor] = published.split('.');
+// An exact version: ClawHub's scanner marks a skill suspicious when its command can fetch a release
+// the skill never named (a range such as @0.10 did, 2026-12-10).
+test('the skill pins the exact charter-mcp this repository publishes', () => {
   const pins = new Set([...skill.matchAll(/charter-mcp@([\d.]+)/g)].map((m) => m[1]));
-  assert.deepEqual([...pins], [`${major}.${minor}`]);
+  assert.deepEqual([...pins], [published]);
 });
 
 test('every command and flag the skill shows is one the command line takes', () => {
