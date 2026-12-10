@@ -123,6 +123,7 @@ export function validatePermission(
   if (q.start > nowSec + MAX_START_AHEAD_S) return no(`start must not be more than ${MAX_START_AHEAD_S / 60} minutes ahead of Charter's clock; check this device's clock and sign again`);
   if (typeof q.end !== 'number' || !Number.isSafeInteger(q.end) || q.end >= UINT48) return no('end must be a unix time in seconds that fits a uint48');
   if (q.end <= o.now / 1000) return no('end must be in the future');
+  if (q.end <= q.start) return no('end must be after start');
   if (typeof q.salt !== 'string' || !/^0x[0-9a-fA-F]{1,128}$/.test(q.salt) || BigInt(q.salt) >= UINT256) return no('salt must be a 0x hex number that fits a uint256');
   if (typeof q.extraData !== 'string' || q.extraData.length > MAX_EXTRA_DATA_CHARS || !BYTES.test(q.extraData)) return no('extraData must be 0x and whole bytes of hex, at most 1024 bytes');
   const signed: SignedPermission = {
