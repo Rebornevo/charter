@@ -12,7 +12,7 @@ change (the toon2 host, the door's Solana channel, the payer service) and stay a
 
 | what | where | schedule | alerts |
 | --- | --- | --- | --- |
-| door canary + door headroom + daily spend + host channel + grant fund + homes' outside SSH (`charter-ops-check.sh`) | the Hetzner box, `charter-ops.timer` | every 5 min | Telegram DM to Drew from the Edison bot, once down, once back |
+| door canary + daily spend + host channel + grant fund + homes' outside SSH (`charter-ops-check.sh`) | the Hetzner box, `charter-ops.timer` | every 5 min | Telegram DM to Drew from the Edison bot, once down, once back |
 | door data backup (`charter-backup-pull.sh`) | the Air, launchd `com.drew.charter-backup` | nightly 03:40 Air local | none yet: `~/charter-backups/pull.log` records each run |
 | the first host (`charter-host`) | hel1 since the open-hosts cut-over, registered like any host (the `toon2` VM on the Air before) | always on | the canary sees its offer vanish |
 | the grant fund (`charter-fund`, container) | the Hetzner box, beside `charter-door` | loop, one cycle every 60 s | `charter-fund-check.sh`, in the 5 minute check |
@@ -46,7 +46,7 @@ newest expires in 26 min / was down 0 min" at 20:50:47Z. A variable set on the c
 
 Alerting is `charter-alert.sh`: one message when a condition goes from ok to fail, one when it comes back, a
 reminder once a day while it stays down (`REALERT_MINUTES`), nothing else. Each condition has its own key
-(`door`, `headroom`, `unpaid`, `hostchannel`) so they never mask each other. Channels come from `/etc/charter-ops/env`:
+(`door`, `unpaid`, `hostchannel`) so they never mask each other. Channels come from `/etc/charter-ops/env`:
 Telegram (`TELEGRAM_BOT_TOKEN_FILE` + `TELEGRAM_CHAT_ID`) and, if set, `NTFY_URL` like the box's other
 alerts (refuel, node-record, slop). With no channel set the state still changes and the send is only logged.
 
@@ -78,24 +78,12 @@ jq -r '.ua // "(none)"' /root/charter-door/data/requests.jsonl | sort | uniq -c 
 jq -r 'select(.paid or .p == "/v1/rent" or .p == "/openapi.json" or .p == "/llms.txt") | [.t,.m,.p,.s,.paid,.ua] | @tsv' /root/charter-door/data/requests.jsonl | tail -40
 ```
 
-## Headroom and daily spend (TOON era)
+## Daily spend (headroom retired)
 
-The headroom half reads the door's Solana channel, which the open-hosts change retired: the door now pays
-hosts from Base channels it funds itself ("The door's wallet" below). The daily spend half still holds.
+The headroom half of `charter-headroom.sh` is gone: it read the door's Solana channel (`channels.peers.json` / `channels.json`), which the open-hosts change retired — the door now pays hosts from Base channels it funds itself ("The door's wallet" below), and writes neither file. The daily spend half still holds.
 
 
-`charter-headroom.sh` reads the same files the door reads, with no TOON client and no chain read:
-`channels.peers.json` (the open x402 channel and its `depositTotal`), `channels.json` (`signedCeiling`, what
-the door has signed on it) and `door-ledger.json.unpaid` (`{day, micro}`, today's door-paid spend). Headroom
-is `depositTotal - signedCeiling`, the number the door logs at boot (`channel ready, headroom N`). It fails
-under `HEADROOM_MIN` (300000) and when today's unpaid spend reaches `UNPAID_MAX` (400000 of the door's fixed
-500000 cap). Run it by hand on the box: `charter-headroom.sh`.
-
-"Charter door headroom low": a Solana channel cannot be topped up, so rotate it (docs/demo.md, "Channel
-rotation"): Drew sends 2 USDC to the payer `DRSB3XhJ…` first, then `channel rotate` with the door stopped.
-At 300000 the door still pays about 45 more leases of one tick, so there is time. The door itself refuses
-opens under open + tick + 10000 (16000) and ticks under tick + 10000, so the alert comes long before renters
-see 503 `capacity`.
+`charter-headroom.sh` reads `door-ledger.json.unpaid` (`{day, micro}`, today's door-paid spend) from the door's data dir. It fails when today's unpaid spend reaches `UNPAID_MAX` (400000 of the door's fixed 500000 cap). Run it by hand on the box: `charter-headroom.sh`. (The name is from the retired headroom half; the check itself is now the unpaid half only.)
 
 "Charter door daily spend high": someone is running up what no renter pays for (opens, free reads, the
 status read before each tick, losses). `jq` the ledger for the day's leases and `losses`; a payer who caused a

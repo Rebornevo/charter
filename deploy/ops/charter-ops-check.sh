@@ -1,6 +1,6 @@
 #!/bin/bash
 # What charter-ops.timer runs every 5 minutes on the box: the door canary, the door
-# headroom and daily-spend checks, the host channel check, the grant fund check, the allowance biller check, the homes' outside SSH check and the outside-usage check, each alerting through
+# daily-spend check, the host channel check, the grant fund check, the allowance biller check, the homes' outside SSH check and the outside-usage check, each alerting through
 # charter-alert.sh.
 # Exit status is informational only (the timer does not care).
 set -u
