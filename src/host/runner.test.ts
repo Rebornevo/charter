@@ -990,6 +990,30 @@ test('no web domain: no web port is published', async () => {
   assert.ok(!t.calls[0]!.args.some((x) => x.endsWith(':8080')));
 });
 
+test('web domain: a home the door opened with WEB=0 (a grant\'s, or a blocked one) is created, and the box is not handed WEB', async () => {
+  const t = await homeSetup();
+  t.home.publicHost = PUBLIC_IP;
+  t.home.webDomain = WEB_DOMAIN;
+  await t.r.ensureHome(HOME_ID);
+  t.calls.length = 0;
+  // The job the door sends (jobFor) and the one webHandler stores, which restartHome creates again after a reboot.
+  await t.r.create('l1', { ...HOME, args: { ...HOME.args, WEB: '0' } });
+  const a = t.calls[0]!.args;
+  assert.equal(a[0], 'create');
+  assert.ok(a.includes(`SSH_KEYS=${KEYS.join('\n')}`));
+  assert.ok(!a.some((x) => x.startsWith('WEB=')), 'WEB is the host\'s, not an env of the box');
+});
+
+test('WEB is taken only as the door sets it, on a home: any other value, or on a job, is refused', async () => {
+  const t = await homeSetup();
+  await t.r.ensureHome(HOME_ID);
+  await assert.rejects(t.r.create('l1', { ...HOME, args: { ...HOME.args, WEB: '1' } }), (e: unknown) => e instanceof RunnerError && e.code === 'arg_not_allowed');
+  const { exec, calls } = fake();
+  const r = dockerRunner({ exec, outRoot: await outRoot(), allow: ['charter-job-fetch'] });
+  await assert.rejects(r.create('l2', { ...JOB, args: { ...JOB.args, WEB: '0' } }), (e: unknown) => e instanceof RunnerError && e.code === 'arg_not_allowed');
+  assert.equal(calls.length, 0);
+});
+
 test('web domain: homeAccess carries the home\'s https address', async () => {
   const t = await homeSetup();
   delete t.home.anon;

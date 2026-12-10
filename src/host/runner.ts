@@ -360,6 +360,9 @@ export function dockerRunner(opts: {
       const h = profile.network === 'home' ? needHome() : undefined;
       const env: string[] = [];
       for (const [k, v] of Object.entries(job.args)) {
+        // WEB=0 is the door's word to this host (webOff: no web address), not the tenant's: the host reads it from
+        // the lease and the box is never handed it.
+        if (h && k === 'WEB' && v === '0') continue;
         if (!profile.args.includes(k)) throw new RunnerError('arg_not_allowed', k);
         if (!ENV_NAME.test(k)) throw new RunnerError('bad_input', 'arg name');
         if (v.includes('\0')) throw new RunnerError('bad_input', `${k} has a NUL`);
