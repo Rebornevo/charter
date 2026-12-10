@@ -81,6 +81,9 @@ export function validatePitch(body: unknown): { ok: true; pitch: NewPitch } | { 
       return { ok: false, error: 'link must be an https URL' };
     }
     if (u.protocol !== 'https:') return { ok: false, error: 'link must be an https URL' };
+    // The link is published with the grant: no username or password in it, which would be published too
+    // (and `https://charterhome.dev@evil.example/` reads as this door while going elsewhere).
+    if (u.username !== '' || u.password !== '') return { ok: false, error: 'link must be an https URL with no username or password in it' };
     link = b.link;
   }
   return { ok: true, pitch: { name: b.name.trim(), pitch: b.pitch, sshKeys: keys, image, ...(link !== undefined ? { link } : {}) } };

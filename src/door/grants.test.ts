@@ -41,6 +41,11 @@ test('validatePitch refuses a link that is not https', () => {
   assert.equal(validatePitch({ ...good(), link: 'javascript:alert(1)' }).ok, false);
   assert.equal(validatePitch({ ...good(), link: 'https://example.com/' + 'a'.repeat(200) }).ok, false);
   assert.equal(validatePitch({ ...good(), link: 'https://example.com/a' }).ok, true);
+  // The link is published (publicView, the /grants page): a username or password in it would be too,
+  // and `https://charterhome.dev@evil.example/` reads as this door while going elsewhere.
+  assert.equal(validatePitch({ ...good(), link: 'https://user:secret@example.com/a' }).ok, false);
+  assert.equal(validatePitch({ ...good(), link: 'https://charterhome.dev@evil.example/a' }).ok, false);
+  assert.equal(validatePitch({ ...good(), link: 'https://:secret@example.com/a' }).ok, false);
 });
 
 test('validatePitch refuses nine keys', () => {
