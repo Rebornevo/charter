@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ANNOUNCE_EVENT, REQUEST_EVENT, WALLET_REFUSED, chooseWallet, discoverWallets, requestAccounts, type AnnouncedWallet } from './providers.js';
+import { ANNOUNCE_EVENT, REQUEST_EVENT, WALLET_REFUSED, chooseWallet, discoverWallets, onWalletChange, requestAccounts, type AnnouncedWallet } from './providers.js';
 import type { Eip1193 } from './wallet.js';
 
 const fake = (name: string): Eip1193 & { name: string } => ({ name, request: async () => [] });
@@ -103,4 +103,27 @@ test('requestAccounts passes the accounts through and asks with eth_requestAccou
   };
   assert.deepEqual(await requestAccounts(ok), ['0x' + '1'.repeat(40)]);
   assert.deepEqual(seen, ['eth_requestAccounts']);
+});
+
+test('onWalletChange: an account or chain change away from the connected wallet is reported, the same one is not', () => {
+  const handlers = new Map<string, (arg: unknown) => void>();
+  const eth = {
+    request: async () => [],
+    on: (event: string, handler: (arg: unknown) => void) => void handlers.set(event, handler),
+  };
+  const me = '0x' + 'a'.repeat(40);
+  let stale = 0;
+  onWalletChange(eth, me, '0x2105', () => stale++);
+  handlers.get('accountsChanged')!([me.toUpperCase().replace('0X', '0x')]);
+  handlers.get('chainChanged')!('0x2105');
+  assert.equal(stale, 0, 'the connected account on Base is still the connected wallet');
+  handlers.get('accountsChanged')!(['0x' + 'b'.repeat(40)]);
+  assert.equal(stale, 1, 'another account is not the wallet the page connected');
+  handlers.get('accountsChanged')!([]);
+  assert.equal(stale, 2, 'a locked or disconnected wallet has no account');
+  handlers.get('chainChanged')!('0x1');
+  assert.equal(stale, 3, 'another chain is not Base');
+  // A provider with no event surface is left alone rather than breaking the connect.
+  onWalletChange({ request: async () => [] }, me, '0x2105', () => stale++);
+  assert.equal(stale, 3);
 });
