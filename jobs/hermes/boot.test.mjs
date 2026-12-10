@@ -17,11 +17,22 @@ echo "charter $* CHARTER_KEY_FILE=$CHARTER_KEY_FILE CHARTER_DOOR_URL=$CHARTER_DO
 exit 1
 `;
 const HERMES_STUB = `#!/bin/sh
-mkdir "$STUB_LOG.gateway" 2>/dev/null || echo "OVERLAP two gateways at once" >> "$STUB_LOG"
+# The marker is a pidfile too: a gateway killed mid-cleanup (SIGKILL) leaves it behind with a dead
+# pid, so a new gateway takes the stale marker instead of crying overlap.
+if ! mkdir "$STUB_LOG.gateway" 2>/dev/null; then
+  old=\$(cat "$STUB_LOG.gateway-pid" 2>/dev/null)
+  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+    echo "OVERLAP two gateways at once" >> "$STUB_LOG"
+  else
+    rmdir "$STUB_LOG.gateway" 2>/dev/null
+    mkdir "$STUB_LOG.gateway" 2>/dev/null || echo "OVERLAP two gateways at once" >> "$STUB_LOG"
+  fi
+fi
 echo "hermes $* CHARTER_BIN=$CHARTER_BIN CHARTER_KEY_FILE=$CHARTER_KEY_FILE CHARTER_DOOR_URL=$CHARTER_DOOR_URL" >> "$STUB_LOG"
 echo $$ > "$STUB_LOG.gateway-pid"
 # A gateway stopped with TERM is gone once it exits: the marker goes with it.
-trap 'rmdir "$STUB_LOG.gateway" 2>/dev/null; exit 143' TERM
+# STUB_GATEWAY_TERM_S makes the shutdown slow, so a stop that does not wait can be caught overlapping.
+trap 'sleep \${STUB_GATEWAY_TERM_S:-0}; rmdir "$STUB_LOG.gateway" 2>/dev/null; exit 143' TERM
 sleep \${STUB_GATEWAY_S:-1} &
 wait $!
 rmdir "$STUB_LOG.gateway" 2>/dev/null
@@ -252,6 +263,45 @@ describe('boot-default', { concurrency: true }, () => {
     assert.ok(alive(other), 'a stale pidfile is removed, its pid never killed');
     assert.equal(statSync(join(charterDir, 'boot.pid'), { throwIfNoEntry: false }), undefined);
     assert.match(out(), /boot: no boot running/);
+  });
+  test('boot-default: `boot.sh stop` waits for a slowly shutting-down gateway before freeing the lock', async (t) => {
+    const { home, boot, log } = await setup(t, { STUB_GATEWAY_S: '60', STUB_GATEWAY_TERM_S: '5' });
+    mkdirSync(join(home, '.hermes'), { recursive: true });
+    writeFileSync(join(home, '.hermes', '.env'), 'X=1\n');
+    const first = boot();
+    await sleep(2500);
+    assert.match(log(), /hermes gateway run/, 'the first gateway is up');
+    // Stop, then boot again at once: the old gateway needs 5 s to shut down, so a stop
+    // that frees the lock without waiting lets the new gateway overlap it.
+    const stop = boot('stop');
+    assert.equal(await stop.exited, 0);
+    await first.exited;
+    boot();
+    await sleep(2500);
+    assert.ok(log().match(/hermes gateway run/g).length >= 2, 'the new boot runs its own gateway');
+    assert.doesNotMatch(log(), /OVERLAP/, 'one gateway at a time');
+  });
+  test('boot-default: `boot.sh stop` confirms a TERM-ignoring gateway is gone after SIGKILL before freeing the lock', async (t) => {
+    const { home, lock, boot, stubLog, log } = await setup(t, { STUB_GATEWAY_S: '60', STUB_GATEWAY_TERM_S: '12' });
+    mkdirSync(join(home, '.hermes'), { recursive: true });
+    writeFileSync(join(home, '.hermes', '.env'), 'X=1\n');
+    const first = boot();
+    await sleep(2500);
+    assert.match(log(), /hermes gateway run/, 'the first gateway is up');
+    const gateway = Number(readFileSync(`${stubLog}.gateway-pid`, 'utf8').trim());
+    assert.ok(alive(gateway), 'the gateway is running before the stop');
+    // The gateway ignores TERM for 12 s, past stop_pid's 10 s TERM wait, so it is SIGKILLed: a
+    // stop that frees the lock without confirming it is gone lets the next boot start its own
+    // gateway while the old one is still there.
+    const stop = boot('stop');
+    assert.equal(await stop.exited, 0);
+    await first.exited;
+    assert.ok(!alive(gateway), 'the old gateway is gone before the lock is freed');
+    assert.equal(statSync(lock, { throwIfNoEntry: false }), undefined, 'the lock is released');
+    boot();
+    await sleep(2500);
+    assert.ok(log().match(/hermes gateway run/g).length >= 2, 'the new boot runs its own gateway');
+    assert.doesNotMatch(log(), /OVERLAP/, 'one gateway at a time');
   });
   test('boot-default: a boot waiting out its 30 s gateway restart stops at once on TERM, leaving nothing behind', async (t) => {
     const { home, lock, boot, out } = await setup(t, { CHARTER_BOOT_GATEWAY_SLEEP_S: '30' });

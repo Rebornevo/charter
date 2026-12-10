@@ -22,13 +22,20 @@ alive_as() {
   ps -p "$1" -o args= 2>/dev/null | grep -Eq -- "$2"
 }
 pid_in() { cat "$1" 2>/dev/null || true; }
-# TERM, then KILL if it is still there after 10 s.
+# TERM, then KILL if it is still there after 10 s, then a short poll until it is gone: a gateway
+# that ignores TERM for the full 10 s can otherwise still be present when stop() removes the lock
+# and the next boot starts its own gateway. The poll is bounded — a zombie its parent never reaps
+# still answers alive_as, and stop() must not hang on it.
 stop_pid() {
   alive_as "$1" "$2" || return 0
   kill "$1" 2>/dev/null
   n=20
   while [ "$n" -gt 0 ] && alive_as "$1" "$2"; do n=$((n - 1)); sleep 0.5; done
-  if alive_as "$1" "$2"; then kill -9 "$1" 2>/dev/null; fi
+  if alive_as "$1" "$2"; then
+    kill -9 "$1" 2>/dev/null
+    n=10
+    while [ "$n" -gt 0 ] && alive_as "$1" "$2"; do n=$((n - 1)); sleep 0.5; done
+  fi
   return 0
 }
 # What a boot that died without its trap left running: the renew loop and its renew, the gateway.
@@ -81,8 +88,10 @@ gateway_pid=''
 # Stopping this script stops what it started, so the next run starts clean.
 stop() {
   set +e
-  if [ -n "$gateway_pid" ]; then kill "$gateway_pid" 2>/dev/null; fi
-  if [ -n "$renew_pid" ]; then pkill -P "$renew_pid" 2>/dev/null; kill "$renew_pid" 2>/dev/null; fi
+  # Wait for what was started to actually be gone before the lock goes: a gateway that is still
+  # shutting down when the next boot starts would poll the same bot token as the new one.
+  if [ -n "$gateway_pid" ]; then stop_pid "$gateway_pid" "$gateway_re"; fi
+  if [ -n "$renew_pid" ]; then pkill -P "$renew_pid" 2>/dev/null; stop_pid "$renew_pid" "$boot_re"; fi
   if [ "$(pid_in "$c/boot.pid")" = "$$" ]; then rm -f "$c/boot.pid"; fi
   rm -rf "$lock"
 }
