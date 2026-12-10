@@ -201,6 +201,20 @@ test('numbers: thousands commas only in proper groups', () => {
   assert.ok(r.some((x) => x.includes('number not in the facts')));
 });
 
+test('numbers: a leading minus is part of the number', () => {
+  const sheet: FactSheet = { ...facts, facts: [{ id: 'f', text: 'Outside renters opened 5 leases yesterday.' }] };
+  const r = lint('Outside renters opened -5 leases yesterday.', { ...ctx, facts: sheet });
+  assert.ok(r.some((x) => x.includes('number not in the facts: -5')), JSON.stringify(r));
+  const sheetNeg: FactSheet = { ...facts, facts: [{ id: 'f', text: 'Outside renters opened -5 leases yesterday.' }] };
+  const r2 = lint('Outside renters opened 5 leases yesterday.', { ...ctx, facts: sheetNeg });
+  assert.ok(r2.some((x) => x.includes('number not in the facts: 5')), JSON.stringify(r2));
+  // A range still reads unsigned on both sides.
+  const sheetRange: FactSheet = { ...facts, facts: [{ id: 'f', text: '5-10 leases a day.' }] };
+  assert.deepEqual(lint('5-10 leases a day.', { ...ctx, facts: sheetRange }), []);
+  const r3 = lint('5-11 leases a day.', { ...ctx, facts: sheetRange });
+  assert.ok(r3.some((x) => x.includes('number not in the facts: 11')), JSON.stringify(r3));
+});
+
 test('fails closed on empty output', () => {
   rej('', 'empty text');
   rej('   ', 'empty text');
