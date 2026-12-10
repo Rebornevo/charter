@@ -55,6 +55,14 @@ test("break-even maths", () => {
   const offers = [{ offerId: "a", tickPrice: "9000", intervalSeconds: 3600, home: {} }, { offerId: "b", tickPrice: "12000", intervalSeconds: 3600, home: { http: true } }];
   assert.equal(cheapestHttpHomeOffer(offers).offerId, "b");
   assert.equal(cheapestHttpHomeOffer([offers[0]]), undefined);
+  // Mixed intervals: the half-hour offer has the cheaper tick (6000 micro) but costs more
+  // per hour (0.012/h) than the hourly offer (9000 micro, 0.009/h) — the hourly home wins.
+  const mixed = [
+    { offerId: "half-hour", tickPrice: "6000", intervalSeconds: 1800, home: { http: true } },
+    { offerId: "hourly", tickPrice: "9000", intervalSeconds: 3600, home: { http: true } },
+  ];
+  assert.equal(cheapestHttpHomeOffer(mixed).offerId, "hourly");
+  assert.equal(cheapestHttpHomeOffer([...mixed].reverse()).offerId, "hourly");
 });
 
 test("parseRent accepts a plain number string and rejects the rest", () => {
