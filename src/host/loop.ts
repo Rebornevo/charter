@@ -1,6 +1,6 @@
 import { due, isHome, isLive, onBootFailed, onHomeRestarted, onJobExit, webOff } from '../lease.js';
 import type { Lease } from '../types.js';
-import { sweepDue, type HomeStore } from './homes.js';
+import { isSweepDue, sweepDue, type HomeStore } from './homes.js';
 import { RunnerError, type Runner } from './runner.js';
 import type { LeaseStore } from './store.js';
 
@@ -318,12 +318,24 @@ async function restartHome(deps: LoopDeps, l: Lease, now: number): Promise<void>
   }
 }
 
-/** Removes every home the retention rules say is done with. Returns the removed ids. */
+/**
+ * Removes every home the retention rules say is done with. Returns the removed ids.
+ * `POST /v1/leases` can re-open a home while an earlier removal or its own runs, so liveness and
+ * retention are read again before each removal and before deleting the record.
+ */
 export async function homeSweep(deps: LoopDeps): Promise<string[]> {
   if (!deps.homes) return [];
   const removed: string[] = [];
   for (const rec of sweepDue(deps.homes, liveHomeIds(deps), deps.now())) {
+    const cur = deps.homes.get(rec.homeId);
+    if (!cur || !isSweepDue(cur, liveHomeIds(deps), deps.now())) continue;
     if (await tryHome(deps, `remove ${rec.homeId}`, () => deps.runner.removeHome(rec.homeId))) {
+      const live = liveHomeIds(deps);
+      const after = deps.homes.get(rec.homeId);
+      if (live.has(rec.homeId) || (after !== undefined && !isSweepDue(after, live, deps.now()))) {
+        deps.log?.(`home ${rec.homeId}: re-opened while it was being removed; record kept`);
+        continue;
+      }
       deps.homes.delete(rec.homeId);
       removed.push(rec.homeId);
     }

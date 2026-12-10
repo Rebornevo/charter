@@ -514,6 +514,58 @@ test('homeSweep logs a failed removal, keeps the record, and returns only what i
   assert.ok(logs.some((m) => /no_pid/.test(m)));
 });
 
+test('homeSweep skips a due home re-opened while an earlier removal is in flight', async () => {
+  const store = new LeaseStore();
+  const homes = homeStore({ homeId: 'a' }, { homeId: 'b' });
+  const removed: string[] = [];
+  const { r } = fakeRunner({
+    removeHome: async (id) => {
+      removed.push(id);
+      // POST /v1/leases opens home 'b' while home 'a' is being removed.
+      if (id === 'a') store.put(homeLease({ id: 'new-b', homeId: 'b', state: 'booting', paidIntervals: 0 }));
+    },
+  });
+  const ids = await homeSweep({ store, runner: r, homes, now: () => T0 });
+  assert.deepEqual(removed, ['a']);
+  assert.deepEqual(ids, ['a']);
+  assert.equal(homes.get('a'), undefined);
+  assert.ok(homes.get('b'));
+});
+
+test('homeSweep keeps the record when a home is re-opened while its own removal runs', async () => {
+  const store = new LeaseStore();
+  const homes = homeStore({ homeId: 'a' });
+  const logs: string[] = [];
+  const { r } = fakeRunner({
+    removeHome: async () => void store.put(homeLease({ id: 'new-a', homeId: 'a', state: 'booting', paidIntervals: 0 })),
+  });
+  const ids = await homeSweep({ store, runner: r, homes, now: () => T0, log: (m: string) => void logs.push(m) });
+  assert.deepEqual(ids, []);
+  assert.ok(homes.get('a'));
+  assert.ok(logs.some((m) => /re-opened/.test(m)));
+});
+
+test('homeSweep skips a due home whose retention was renewed while an earlier removal is in flight', async () => {
+  const store = new LeaseStore();
+  const now = T0 + HOME_RETENTION_MS + 1;
+  const homes = homeStore(
+    { homeId: 'a', paidOnce: true, lastClosedAt: T0 },
+    { homeId: 'b', paidOnce: true, lastClosedAt: T0 },
+  );
+  const removed: string[] = [];
+  const { r } = fakeRunner({
+    removeHome: async (id) => {
+      removed.push(id);
+      if (id === 'a') homes.put({ ...homes.get('b')!, paidOnce: true, lastClosedAt: now - 1000 });
+    },
+  });
+  const ids = await homeSweep({ store, runner: r, homes, now: () => now });
+  assert.deepEqual(removed, ['a']);
+  assert.deepEqual(ids, ['a']);
+  assert.equal(homes.get('a'), undefined);
+  assert.ok(homes.get('b'));
+});
+
 test('a returning home that paid before keeps its disk when its new lease never pays', async () => {
   const store = new LeaseStore();
   store.put(homeLease({ id: 'back', state: 'awaiting_first_tick', paidIntervals: 0, paidThrough: undefined, startedAt: undefined }));
