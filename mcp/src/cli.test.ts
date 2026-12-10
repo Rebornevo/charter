@@ -105,6 +105,7 @@ test('a bad or misplaced --referral exits 2 before reading files or making actio
     assert.match(JSON.parse(r.out).error, /charter-mcp --help/);
   }
   assert.equal(t.made(), 0);
+  assert.equal(t.made(), 0);
   assert.deepEqual(t.calls, []);
 });
 
@@ -114,6 +115,10 @@ test('a command typed wrong is refused with exit 2 before any action runs', asyn
     [],
     ['rent'],
     ['offers', '--wait', '10'],
+    ['offers', 'charter-home'],
+    ['offers', '-h'],
+    ['wallet', 'balance'],
+    ['wallet', '-h'],
     ['run-python'],
     ['run-python', 'job.py', 'extra.py'],
     ['run-python', 'job.py', '--wait'],
@@ -130,6 +135,7 @@ test('a command typed wrong is refused with exit 2 before any action runs', asyn
     assert.equal(r.code, 2, argv.join(' '));
     assert.match(JSON.parse(r.out).error, /charter-mcp --help/);
   }
+  assert.equal(t.made(), 0);
   assert.deepEqual(t.calls, []);
 });
 
