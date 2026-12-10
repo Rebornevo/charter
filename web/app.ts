@@ -3,7 +3,7 @@ import { ago, clock, decodeOutput, duration, formatUsdc, landingLink, offerFresh
 import { call, makePost, type Answer, type DoorInfo } from './pay.js';
 import { nextTickAt, pollMs } from './schedule.js';
 import { applyStatus, clearHalt, newTickState, runTick, shouldTick, type TickState } from './ticker.js';
-import { CHOOSE_WALLET, NO_WALLET, chooseWallet, discoverWallets, requestAccounts } from './providers.js';
+import { CHOOSE_WALLET, NO_WALLET, chooseWallet, discoverWallets, onWalletChange, requestAccounts } from './providers.js';
 import { BASE_CHAIN_ID_HEX, type Eip1193 } from './wallet.js';
 import { channelSummary, readChannels, type ChannelSummary } from './channel.js';
 import { newTimeline, noteOutput, observe, type Timeline } from './timeline.js';
@@ -236,6 +236,13 @@ async function connectWallet(silent = false): Promise<Wallet | undefined> {
     throw new Error('Switch your wallet to Base, then try again.');
   }
   wallet = { address: address as `0x${string}`, eth };
+  // The cached wallet is only the connected one while the wallet still holds that account on Base. When
+  // it stops (an account switched or locked, a chain switched), drop it: the lease page then asks for a
+  // connect instead of signing ticks from an address the wallet no longer holds. The guard keeps a
+  // handler from an earlier connect from dropping a newer wallet on the same provider.
+  onWalletChange(eth, address, BASE_CHAIN_ID_HEX, () => {
+    if (wallet?.eth === eth && wallet.address === address) wallet = undefined;
+  });
   return wallet;
 }
 

@@ -74,3 +74,25 @@ export async function requestAccounts(eth: Eip1193): Promise<string[]> {
     throw new Error(WALLET_REFUSED);
   }
 }
+
+/** The event surface an EIP-1193 provider may carry beside `request`. */
+export interface WalletEvents {
+  on?(event: string, handler: (arg: unknown) => void): void;
+}
+
+/**
+ * Calls `onStale` when the wallet stops being the one the page connected: another account (or none, when
+ * it locks or disconnects), or a chain other than `chainIdHex`. The page caches the connected wallet and
+ * signs ticks from its address, so without this an account switched in the wallet leaves every later tick
+ * signing from an address the wallet no longer holds, and "Try again" can never get past it. A provider
+ * with no `on` is left alone.
+ */
+export function onWalletChange(eth: Eip1193 & WalletEvents, address: string, chainIdHex: string, onStale: () => void): void {
+  eth.on?.('accountsChanged', (accounts) => {
+    const first = Array.isArray(accounts) ? accounts[0] : undefined;
+    if (typeof first !== 'string' || first.toLowerCase() !== address.toLowerCase()) onStale();
+  });
+  eth.on?.('chainChanged', (chainId) => {
+    if (chainId !== chainIdHex) onStale();
+  });
+}
