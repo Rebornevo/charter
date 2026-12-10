@@ -233,6 +233,17 @@ test('a lease view gives no ssh command for an address that is not a valid login
     { host: '-oProxyCommand=sh', port: 22003, user: 'tenant' },
     { host: 'box;rm -rf ~', port: 22003, user: 'tenant' },
     { host: 'fake.anyone', port: 22003, user: 'tenant' },
+    { host: '127.0.0.1', port: 22003, user: 'tenant' },
+    { host: '10.0.0.5', port: 22003, user: 'tenant' },
+    { host: '192.168.1.1', port: 22003, user: 'tenant' },
+    { host: '169.254.169.254', port: 22003, user: 'tenant' },
+    { host: '0.0.0.0', port: 22003, user: 'tenant' },
+    { host: 'localhost', port: 22003, user: 'tenant' },
+    { host: 'router.local', port: 22003, user: 'tenant' },
+    { host: '127.1', port: 22003, user: 'tenant' },
+    { host: '0x7f.0.0.1', port: 22003, user: 'tenant' },
+    { host: '0x7f.1', port: 22003, user: 'tenant' },
+    { host: '0xa9.0xfe.0xa9.0xfe', port: 22003, user: 'tenant' },
     { host: '37.27.86.235', port: 0, user: 'tenant' },
     { host: '37.27.86.235', port: 70000, user: 'tenant' },
     { host: '37.27.86.235', port: '22003', user: 'tenant' },
@@ -249,6 +260,8 @@ test('a lease view gives no ssh command for an address that is not a valid login
     assert.ok(!view.ssh!.how.includes(String(ssh.port)), `no port repeated: ${JSON.stringify(ssh)}`);
   }
   assert.equal(sshHow({ host: 'box.example.com', port: 22003, user: 'tenant' }), 'Plain SSH: ssh -p 22003 tenant@box.example.com');
+  // A hex-looking label beside a real name is still a DNS name, not an inet_aton address.
+  assert.equal(sshHow({ host: '0x7f.example.com', port: 22003, user: 'tenant' }), 'Plain SSH: ssh -p 22003 tenant@0x7f.example.com');
   assert.match(sshHow({ host: onion, port: 22, user: 'tenant' }), new RegExp(`tenant@${onion}`));
 });
 

@@ -111,9 +111,48 @@ const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 
 /**
+ * Whether a shape-checked dotted quad is a public IPv4 address: the ranges that are never a rented home on
+ * the public internet — this network, private, CGNAT, loopback, link-local, documentation, benchmarking,
+ * multicast and reserved. The same list as the other sshLine copies (web/keys.ts, mcp/src/core.ts) and the
+ * host config's publicIPv4 (src/host/config.ts), which enforces it at publish.
+ */
+function isPublicIPv4(host: string): boolean {
+  const o = host.split('.').map(Number);
+  const a = o[0]!;
+  const b = o[1]!;
+  const c = o[2]!;
+  if (a === 0 || a === 10 || a === 127) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
+  if (a === 198 && b >= 18 && b <= 19) return false;
+  if (a === 198 && b === 51 && c === 100) return false;
+  if (a === 203 && b === 0 && c === 113) return false;
+  if (a >= 224) return false;
+  return true;
+}
+
+/**
+ * Whether a shape-checked hostname can be a public DNS name: dotted, not localhost/.localhost/.local, and
+ * not all-numeric-or-hex (an abbreviated IP such as 127.1, or a hex form such as 0x7f.0.0.1, which
+ * inet_aton reads as 127.0.0.1). A hex label beside a real name (0x7f.example.com) is still a DNS name. A
+ * public name can still resolve to a private address; only the literal cases are visible here.
+ */
+function isPublicHostname(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower.endsWith('.localhost') || lower.endsWith('.local')) return false;
+  const labels = lower.split('.');
+  if (labels.length < 2) return false;
+  if (labels.every((l) => /^\d+$/.test(l) || /^0x[0-9a-f]+$/.test(l))) return false;
+  return true;
+}
+
+/**
  * How a tenant reaches its home: plain ssh to a public host, or through Anyone for an onion host (the port is
  * the tenant's own SOCKS port). The line is meant to be pasted into a shell and is built from what the host
- * sent, so it is given only for a valid shape (the same rules as web/keys.ts); anything else is undefined.
+ * sent, so it is given only for a public host (the same rules as web/keys.ts); anything else is undefined.
  */
 export function sshLine(a: HomeAccess): string | undefined {
   const { host, port, user } = (a?.ssh ?? {}) as Partial<HomeAccess['ssh']>;
@@ -123,7 +162,10 @@ export function sshLine(a: HomeAccess): string | undefined {
     return `ssh -o ProxyCommand="nc -x 127.0.0.1:<your Anyone SOCKS port> %h %p" tenant@${host}`;
   }
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return undefined;
-  if (host.toLowerCase().endsWith('.anyone') || host.startsWith('-') || !(IPV4.test(host) || HOSTNAME.test(host))) return undefined;
+  const plain = IPV4.test(host)
+    ? isPublicIPv4(host)
+    : HOSTNAME.test(host) && !host.startsWith('-') && isPublicHostname(host);
+  if (host.toLowerCase().endsWith('.anyone') || host.startsWith('-') || !plain) return undefined;
   return `ssh -p ${port} tenant@${host}`;
 }
 
