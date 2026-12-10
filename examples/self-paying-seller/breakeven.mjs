@@ -4,7 +4,7 @@
 // README's figures can be recomputed (and tested) without a wallet.
 //
 //   node breakeven.mjs                       # live offers from https://charterhome.dev/v1/offers
-//   node breakeven.mjs --price $0.002 --rent 0.012 --calls 0 3 6 12
+//   node breakeven.mjs --price '$0.002' --rent 0.012 --calls 0 3 6 12
 //   node breakeven.mjs --door https://charterhome.dev --json
 
 export const DOOR = "https://charterhome.dev";
@@ -28,6 +28,14 @@ export function units(price, decimals = USDC_DECIMALS) {
 export function rentPerHourFromOffer(offer) {
   const tick = Number(offer.tickPrice) / 10 ** USDC_DECIMALS;
   return (tick * 3600) / Number(offer.intervalSeconds);
+}
+
+/** Rent per hour in dollars from a `--rent` CLI value: "0.012" -> 0.012. */
+export function parseRent(value) {
+  if (typeof value === "string" && value.trim() === "") throw new Error(`rent must be a finite number >= 0, got ${value}`);
+  const rent = Number(value);
+  if (!Number.isFinite(rent) || rent < 0) throw new Error(`rent must be a finite number >= 0, got ${value}`);
+  return rent;
 }
 
 /** Calls per hour at which earnings first cover rent: ceil(rent / price). */
@@ -71,6 +79,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const callRates = args.includes("--calls") ? args.slice(args.indexOf("--calls") + 1).filter((a) => /^\d+$/.test(a)).map(Number) : defaults;
   const json = args.includes("--json");
   let rent = opt("--rent", undefined);
+  if (rent !== undefined) rent = parseRent(rent);
   let offer;
   if (rent === undefined) {
     const res = await fetch(`${door}/v1/offers`, { headers: { accept: "application/json" } });

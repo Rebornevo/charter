@@ -3,14 +3,17 @@
 // PAYMENT-RESPONSE). Run: node --test seller.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSeller, NETWORK, protectedRoutes, sellerAddress, keyFile } from "./server.mjs";
 import { accountFromArgs, buy } from "./buyer.mjs";
-import { breakEvenCallsPerHour, rentPerHourFromOffer, units, cheapestHttpHomeOffer, breakEvenTable } from "./breakeven.mjs";
+import { breakEvenCallsPerHour, parseRent, rentPerHourFromOffer, units, cheapestHttpHomeOffer, breakEvenTable } from "./breakeven.mjs";
 
 const PAY_TO = privateKeyToAccount(`0x${"11".repeat(32)}`).address;
 const BUYER = privateKeyToAccount(`0x${"22".repeat(32)}`);
@@ -52,6 +55,40 @@ test("break-even maths", () => {
   const offers = [{ offerId: "a", tickPrice: "9000", intervalSeconds: 3600, home: {} }, { offerId: "b", tickPrice: "12000", intervalSeconds: 3600, home: { http: true } }];
   assert.equal(cheapestHttpHomeOffer(offers).offerId, "b");
   assert.equal(cheapestHttpHomeOffer([offers[0]]), undefined);
+});
+
+test("parseRent accepts a plain number string and rejects the rest", () => {
+  assert.equal(parseRent("0.012"), 0.012);
+  assert.equal(parseRent("0"), 0);
+  assert.throws(() => parseRent("abc"), /rent must be a finite number/);
+  assert.throws(() => parseRent("-1"), /rent must be a finite number/);
+  assert.throws(() => parseRent("Infinity"), /rent must be a finite number/);
+  assert.throws(() => parseRent(""), /rent must be a finite number/);
+  assert.throws(() => parseRent("   "), /rent must be a finite number/);
+});
+
+const execFileAsync = promisify(execFile);
+const here = dirname(fileURLToPath(import.meta.url));
+
+test("breakeven CLI runs the documented --rent command", async () => {
+  const run = (args) => execFileAsync(process.execPath, ["breakeven.mjs", ...args], { cwd: here });
+  const { stdout } = await run(["--price", "$0.005", "--rent", "0.012", "--calls", "0", "3", "6", "12"]);
+  assert.match(stdout, /rent \$0\.012000 per hour/);
+  assert.match(stdout, /break-even: 3 calls per hour/);
+  const json = await run(["--price", "$0.005", "--rent", "0.012", "--calls", "0", "3", "6", "12", "--json"]);
+  const body = JSON.parse(json.stdout);
+  assert.equal(body.rentPerHour, 0.012);
+  assert.equal(body.breakEvenCallsPerHour, 3);
+});
+
+test("breakeven CLI runs the README command exactly as copied, through a shell", async () => {
+  // The README single-quotes the price so the shell does not expand $0 (the
+  // unquoted form exits 1: `price must look like "$0.002", got sh.005`).
+  // Run the documented line verbatim through sh, as a reader copy-pasting it would.
+  const command = "node breakeven.mjs --price '$0.005' --rent 0.012 --calls 0 3 6 12";
+  const { stdout } = await execFileAsync("sh", ["-c", command], { cwd: here });
+  assert.match(stdout, /rent \$0\.012000 per hour/);
+  assert.match(stdout, /break-even: 3 calls per hour/);
 });
 
 test("routes quote the seller's wallet and price", () => {

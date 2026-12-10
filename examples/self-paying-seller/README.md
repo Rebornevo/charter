@@ -42,7 +42,7 @@ Recompute against the live offers (or your own numbers):
 
 ```sh
 node breakeven.mjs                                   # price $0.002, rent from the live offers
-node breakeven.mjs --price $0.005 --rent 0.012 --calls 0 3 6 12
+node breakeven.mjs --price '$0.005' --rent 0.012 --calls 0 3 6 12
 node breakeven.mjs --json
 ```
 
