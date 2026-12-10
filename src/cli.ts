@@ -169,6 +169,18 @@ export function sshLine(a: HomeAccess): string | undefined {
   return `ssh -p ${port} tenant@${host}`;
 }
 
+/**
+ * The access the JSON path may repeat: only the ssh login the text path would print (same rules as
+ * sshLine), normalized to exactly its three fields. A host-sent shape the text path refuses — a bad
+ * host, a non-tenant user, an out-of-range port, or no ssh login at all — is omitted rather than
+ * handed through verbatim, and the onion/http sub-objects the text path never shows are dropped.
+ */
+export function validAccess(a: HomeAccess | null | undefined): HomeAccess | undefined {
+  if (!a || sshLine(a) === undefined) return undefined;
+  const { host, port, user } = a.ssh;
+  return { ssh: { host, port, user } };
+}
+
 /** Progress to stderr (none with --json), and the ssh line once, the first time a read shows it. */
 function leaseProgress(d: CliDeps, json: boolean | undefined): (e: LeaseEvent) => void {
   let shown = false;
@@ -193,6 +205,8 @@ function printResult(d: CliDeps, r: RunLeaseResult, json: boolean | undefined): 
         state: r.lease.state,
         paidIntervals: r.lease.paidIntervals,
         spent: r.spent.toString(),
+        ...(r.lease.closedReason ? { closedReason: r.lease.closedReason } : {}),
+        ...(r.error ? { error: r.error } : {}),
         ...(output !== undefined ? { output } : {}),
       }),
     );
@@ -397,6 +411,7 @@ async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<numb
   const c = await d.client({ doorUrl: doorUrl(values.door, env), maxTickMicro: maxTick(env) });
   const { lease, offer } = (await read(c, leasePath(positionals[0]!))) as { lease: Lease; offer?: DoorOffer };
   if (values.json) {
+    const access = validAccess(lease.access);
     d.out(
       JSON.stringify({
         leaseId: lease.id,
@@ -405,6 +420,7 @@ async function statusCommand(rest: string[], env: Env, d: CliDeps): Promise<numb
         ...(lease.paidThrough !== undefined ? { paidThrough: lease.paidThrough } : {}),
         ...(lease.closedReason ? { closedReason: lease.closedReason } : {}),
         ...(offer ? { offerId: offer.offerId } : {}),
+        ...(access ? { access } : {}),
       }),
     );
     return 0;

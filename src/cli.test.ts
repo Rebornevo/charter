@@ -35,13 +35,13 @@ interface FakeDoor {
  * A door that lists `offers`, opens LEASE on POST /v1/leases, and keeps one lease whose host count starts at
  * `paidIntervals`. Each paid tick at the expected index counts one more and costs 7000.
  */
-function fakeDoor(o: { offers?: unknown[]; paidIntervals?: number; referrals?: Record<string, unknown>; clock: { t: number } }): FakeDoor {
+function fakeDoor(o: { offers?: unknown[]; paidIntervals?: number; referrals?: Record<string, unknown>; open?: unknown; access?: unknown; clock: { t: number } }): FakeDoor {
   const calls: string[] = [];
   const paid: unknown[] = [];
   let count = o.paidIntervals ?? 0;
   let paidThrough: number | undefined = count > 0 ? o.clock.t : undefined;
   let state = count > 0 ? 'running' : 'awaiting_first_tick';
-  const lease = () => ({ id: LEASE, offerId: `${HOST}:o1`, job: { image: 'charter-job-fetch', args: {} }, state, createdAt: 0, paidIntervals: count, ...(paidThrough ? { paidThrough } : {}) });
+  const lease = () => ({ id: LEASE, offerId: `${HOST}:o1`, job: { image: 'charter-job-fetch', args: {} }, state, createdAt: 0, paidIntervals: count, ...(paidThrough ? { paidThrough } : {}), ...(o.access !== undefined ? { access: o.access } : {}) });
   const ok = (body: unknown): Answer => ({ status: 200, body });
   const client: DoorClient = {
     payTo: `0x${'2'.repeat(40)}`,
@@ -57,7 +57,7 @@ function fakeDoor(o: { offers?: unknown[]; paidIntervals?: number; referrals?: R
       }
       return { status: 404, body: { error: 'not_found' } };
     },
-    post: async (path, json) => (calls.push(`POST ${path} ${JSON.stringify(json)}`), ok({ leaseId: LEASE, state: 'awaiting_first_tick' })),
+    post: async (path, json) => (calls.push(`POST ${path} ${JSON.stringify(json)}`), ok(o.open ?? { leaseId: LEASE, state: 'awaiting_first_tick' })),
     pay: async (path, json) => {
       calls.push(`PAY ${path}`);
       paid.push(json);
@@ -226,6 +226,56 @@ test('status reads the lease from the door, with no key', async () => {
   const missing = await cli(['status', 'f'.repeat(32)], {}, fakeDoor({ clock }));
   assert.equal(missing.code, 1);
   assert.match(missing.err, /404 not_found/);
+});
+
+test('rent --json on a lease whose host refuses to boot reports the close reason and the boot error', async () => {
+  const clock = { t: 1_000_000 };
+  const door = fakeDoor({ clock, open: { leaseId: LEASE, state: 'closed', closedReason: 'boot_failed', error: 'arg_not_allowed' } });
+  const r = await cli(['rent', '--urls', 'https://e.com', '--max-intervals', '1', '--json'], { CHARTER_KEY_FILE: keyFile() }, door, clock);
+  assert.equal(r.code, 1, r.err);
+  const j = JSON.parse(r.out);
+  assert.equal(j.state, 'closed');
+  assert.equal(j.closedReason, 'boot_failed');
+  assert.equal(j.error, 'arg_not_allowed');
+  assert.equal(j.spent, '0');
+  assert.deepEqual(door.paid, [], 'a lease that never booted pays no tick');
+});
+
+test('status --json on a home lease reports how to reach it', async () => {
+  const clock = { t: 1_000_000 };
+  const access = { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant' } };
+  const door = fakeDoor({ paidIntervals: 2, clock, access });
+  const r = await cli(['status', LEASE, '--json'], {}, door, clock);
+  assert.equal(r.code, 0, r.err);
+  const j = JSON.parse(r.out);
+  assert.equal(j.state, 'running');
+  assert.deepEqual(j.access, access);
+});
+
+test('status --json omits access the text path would refuse to print', async () => {
+  const clock = { t: 1_000_000 };
+  const bad: unknown[] = [
+    {},
+    { ssh: { host: '-oProxyCommand=x', port: 22, user: 'tenant' } },
+    { ssh: { host: '203.0.113.7', port: 2222, user: 'root' } },
+    { ssh: { host: '203.0.113.7', port: 0, user: 'tenant' } },
+    { ssh: { host: '203.0.113.7', port: 70000, user: 'tenant' } },
+  ];
+  for (const access of bad) {
+    const door = fakeDoor({ paidIntervals: 2, clock, access });
+    const r = await cli(['status', LEASE, '--json'], {}, door, clock);
+    assert.equal(r.code, 0, r.err);
+    assert.equal('access' in JSON.parse(r.out), false, JSON.stringify(access));
+  }
+});
+
+test('status --json reports only the validated ssh fields', async () => {
+  const clock = { t: 1_000_000 };
+  const access = { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant', extra: 'junk' }, onion: { host: 'x.onion', port: 22, user: 'tenant' } };
+  const door = fakeDoor({ paidIntervals: 2, clock, access });
+  const r = await cli(['status', LEASE, '--json'], {}, door, clock);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(JSON.parse(r.out).access, { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant' } });
 });
 
 const REF = `0x${'1a'.repeat(20)}`;
