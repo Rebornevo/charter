@@ -48,6 +48,12 @@ export interface AllowEntry {
   /** The lease is not read before this time (epoch ms): a lease read is a host call the door pays for. */
   nextReadAt?: number;
   /**
+   * No lease read is *attempted* before this time (epoch ms), even once the lease has lapsed past
+   * LAPSE_END_MS: a failed read backs off the next attempt, not just the next scheduled read. Cleared
+   * when a read succeeds.
+   */
+  nextReadAttemptAt?: number;
+  /**
    * What the biller has booked to credit from the permission's period that ends at `periodEndsAt`. Only the
    * biller can spend the permission, so any period spend above `micro` is a pull that landed unbooked (an
    * answer lost, or a pull given up that landed later) and is booked to credit at the next status read.
@@ -84,7 +90,7 @@ function check(s: unknown): string | undefined {
     if (!isObj(e) || e.allowanceId !== id) return `entry ${id}`;
     if (!isMicro(e.creditMicro)) return `entry ${id} creditMicro`;
     if (e.periodSpentSeen !== undefined && !isMicro(e.periodSpentSeen)) return `entry ${id} periodSpentSeen`;
-    if (![e.lapsedSince, e.nextTryAt, e.nextReadAt].every(optTime)) return `entry ${id} times`;
+    if (![e.lapsedSince, e.nextTryAt, e.nextReadAt, e.nextReadAttemptAt].every(optTime)) return `entry ${id} times`;
     const p = e.pullInFlight;
     if (p !== undefined && !(isObj(p) && isMicro(p.micro) && isTime(p.at) && optTime(p.periodEndsAt))) return `entry ${id} pullInFlight`;
     const t = e.tickInFlight;
