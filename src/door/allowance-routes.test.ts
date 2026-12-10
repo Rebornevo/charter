@@ -504,3 +504,14 @@ test('no keepHome without a lease, or when allowance routes are not mounted', as
   assert.equal(t.allowances.all().length, 0);
   t.close();
 });
+
+test('POST /v1/allowances/:id/permission rejects an expired waiting allowance as 409 not_waiting', async () => {
+  const s = await start();
+  const j = await made(s);
+  s.clock.t += 7 * 86_400_000 + 1;
+  const r = await s.call('POST', `/v1/allowances/${j.allowanceId}/permission`, permission());
+  assert.equal(r.status, 409);
+  assert.deepEqual(await r.json(), { error: 'not_waiting' });
+  assert.equal(s.allowances.get(j.allowanceId)!.state, 'expired');
+  s.close();
+});
