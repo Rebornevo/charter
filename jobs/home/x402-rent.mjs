@@ -270,14 +270,35 @@ async function account(env, make = false) {
   return privateKeyToAccount(key);
 }
 
-function flags(argv) {
+/**
+ * The flags each command takes: `value` flags need a value, `bool` flags take none. Anything else is
+ * refused by name before a key is read or a payment is signed: a typo'd --max-interval used to fall
+ * back to the 720-interval default, and a valueless --lease to CHARTER_LEASE_ID, so the loop paid
+ * more, or another lease, than the caller asked for. A repeated flag is refused too: --lease A
+ * --lease B silently paid lease B, and --max-intervals 5 --max-intervals 720 paid on the 720 cap.
+ */
+const COMMAND_FLAGS = {
+  open: { value: ['keys', 'image', 'offer', 'door'], bool: [] },
+  renew: { value: ['lease', 'max-intervals', 'door'], bool: ['once'] },
+  status: { value: ['lease', 'door'], bool: [] },
+  address: { value: [], bool: [] },
+  receipt: { value: ['lease', 'cid', 'door'], bool: [] },
+  pin: { value: ['lease', 'door'], bool: ['no-receipt'] },
+};
+
+function flags(argv, spec) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Error(`unexpected argument ${a}`);
-    if (a === '--once') out.once = true;
-    else if (a === '--no-receipt') out['no-receipt'] = true;
-    else out[a.slice(2)] = argv[++i];
+    const name = a.slice(2);
+    if (Object.hasOwn(out, name)) throw new Error(`--${name} given more than once`);
+    if (spec.bool.includes(name)) out[name] = true;
+    else if (spec.value.includes(name)) {
+      const value = argv[++i];
+      if (value === undefined || value.startsWith('--')) throw new Error(`--${name} needs a value`);
+      out[name] = value;
+    } else throw new Error(`unknown option ${a}`);
   }
   return out;
 }
@@ -286,7 +307,8 @@ export async function main(argv, env) {
   const [cmd, ...rest] = argv;
   // `receipt` and `pin` take one file before their flags.
   const takesFile = (cmd === 'receipt' || cmd === 'pin') && rest[0] !== undefined && !rest[0].startsWith('--');
-  const f = flags(takesFile ? rest.slice(1) : rest);
+  const spec = COMMAND_FLAGS[cmd];
+  const f = spec ? flags(takesFile ? rest.slice(1) : rest, spec) : {};
   const door = (f.door ?? env.CHARTER_DOOR_URL ?? DEFAULT_DOOR).replace(/\/$/, '');
   const log = (line) => console.log(`${utc(Date.now())} ${line}`);
   const get = async (path) => {
