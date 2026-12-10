@@ -546,6 +546,21 @@ test('extend refuses a lease that is over and pays nothing', async () => {
 
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL6GHRl6kuACvtyvt4Dact1/vOFOty0ZmRPBMUeSCR2k test@charter';
 const JUNK_KEY = 'ssh-ed25519 AAAA one';
+test('the door\'s 409 busy is a payment already in flight, not a full machine; the host\'s busy still says full', async () => {
+  const notFull = (e: unknown) => !/slot is taken/.test((e as Error).message);
+  // The door's tick guard: another payment on this lease has not answered yet (src/door/server.ts tickGuard).
+  const leaseRoute = { [`/v1/leases/${ID}`]: { status: 200, body: { lease: { state: 'running', paidIntervals: 1, paidThrough: 0 }, offer: OFFER } } };
+  const tick = fake(leaseRoute, () => ({ status: 409, body: { error: 'busy' }, signed: true }));
+  await assert.rejects(extend(tick, ID, 1), (e) => notFull(e) && /another payment.*in flight \(busy\)/s.test((e as Error).message));
+  // The door's rent guard: this wallet already has a rent in flight. Nothing was opened.
+  const rentBusy = fake({ '/v1/offers': offers }, () => ({ status: 409, body: { error: 'busy' }, signed: true }));
+  await assert.rejects(rent(rentBusy, { python: { script: 'x' } }), (e) => notFull(e) && /another payment.*in flight \(busy\)/s.test((e as Error).message));
+  // The host had no free slot: the door answers 502 with the lease the host closed.
+  const full = fake({ '/v1/offers': offers }, () => ({ status: 502, body: { error: 'busy', leaseId: ID, state: 'closed', closedReason: 'busy' }, signed: true }));
+  await assert.rejects(rent(full, { python: { script: 'x' } }), /every slot is taken/);
+});
+
+const KEY = 'ssh-ed25519 AAAA one';
 
 test('pitch posts to /v1/grants and returns the token', async () => {
   const d = fake({}, rentOk);
