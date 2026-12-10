@@ -166,6 +166,21 @@ test('one iteration reports the pot to the door and writes health', async () => 
   assert.equal(JSON.parse(readFileSync(join(d, 'public.json'), 'utf8')).grantsLeft, 1);
 });
 
+test('an unrelated non-home offer at a higher tick does not close grant intake', async () => {
+  const d = dir();
+  const puts: any[] = [];
+  const offers = { offers: [
+    { offerId: 'home', tickPrice: '7000', intervalSeconds: 3600, home: { slots: 2, free: 1 } },
+    { offerId: 'job', tickPrice: '20000', intervalSeconds: 3600 },
+  ] };
+  await runOnce({
+    dir: d, state: emptyState(), door: fakeDoor(puts, offers), address: ADDRESS, balance: async () => 10_000_000n, now: () => T0,
+    judgeOne: async () => {}, runCycle: async () => {},
+  });
+  // 10 USDC covers one grant at tick 7000 (720 x 7000 x 1.1 = 5.544 USDC); at tick 20000 it would cover none.
+  assert.deepEqual(puts, [{ address: ADDRESS, balanceMicro: '10000000', grantsLeft: 1, open: true }]);
+});
+
 test('a stopAll fund reports closed, and one with no grant left too', async () => {
   const d = dir();
   const puts: any[] = [];

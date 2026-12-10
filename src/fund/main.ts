@@ -103,7 +103,7 @@ function liveCount(s: FundState): number {
   return Object.values(s.grants).filter((g) => g.endedAt === undefined && g.watchUntil === undefined).length;
 }
 
-/** The offers' summed home slots and the highest tick price, or undefined when the door gave none. */
+/** The offers' summed home slots and the highest tick price a grant can pay, or undefined when the door gave none. */
 async function readOffers(door: DoorClient): Promise<{ slots: number; tick: bigint } | undefined> {
   const a = await door.get('/v1/offers');
   const list = Array.isArray(a.body) ? a.body : isObj(a.body) && Array.isArray(a.body.offers) ? a.body.offers : undefined;
@@ -112,8 +112,15 @@ async function readOffers(door: DoorClient): Promise<{ slots: number; tick: bigi
   let tick = 0n;
   for (const o of list) {
     if (!isObj(o)) continue;
-    if (isObj(o.home) && Number.isSafeInteger(o.home.slots) && (o.home.slots as number) > 0) slots += o.home.slots as number;
-    if (typeof o.tickPrice === 'string' && /^\d{1,12}$/.test(o.tickPrice) && BigInt(o.tickPrice) > tick) tick = BigInt(o.tickPrice);
+    // A grant only opens on a home offer, and the fund only pays a tick up to MAX_TICK_MICRO
+    // (paymaster priceOf): an unrelated job offer at a higher tick must not close intake.
+    const home = isObj(o.home) ? o.home : undefined;
+    const homeSlots = home && Number.isSafeInteger(home.slots) && (home.slots as number) > 0 ? (home.slots as number) : 0;
+    slots += homeSlots;
+    if (homeSlots > 0 && typeof o.tickPrice === 'string' && /^\d{1,12}$/.test(o.tickPrice)) {
+      const p = BigInt(o.tickPrice);
+      if (p > 0n && p <= MAX_TICK_MICRO && p > tick) tick = p;
+    }
   }
   return tick > 0n ? { slots, tick } : undefined;
 }
