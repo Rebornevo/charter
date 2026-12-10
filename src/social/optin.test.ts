@@ -312,6 +312,42 @@ test('a host is bound only when its own offer names the posting handle', async (
   assert.deepEqual(w.selfOptins.read().hosts, {});
 });
 
+test('a bound host can still opt out after being dropped, removed, or changing its offer xHandle, while another handle cannot', async () => {
+  const host = (xHandle?: string, state = 'listed') => ({ hostId: HOST_ID, url: 'https://host.example', state, offer: xHandle ? { xHandle } : {} });
+  const post = `@charterbox charter-host-${HOST_ID}`;
+  const cases: [string, unknown[]][] = [
+    ['dropped host', [host('ada_x', 'dropped')]],
+    ['offer cleared xHandle', [host()]],
+    ['offer changed xHandle', [host('other_op')]],
+    ['host absent from hosts.json', []],
+  ];
+  for (const [label, afterHosts] of cases) {
+    const w = world({ hosts: [host('ada_x')] });
+    assert.equal(await handleMention(w.deps, mention({ text: post })), 'replied', label);
+    assert.equal(w.selfOptins.read().hosts[HOST_ID]?.handle, 'Ada_X', label);
+
+    writeFileSync(join(w.dataDir, 'hosts.json'), JSON.stringify({ hosts: afterHosts }));
+
+    // A different handle still cannot undo Ada_X's binding.
+    assert.equal(
+      await handleMention(w.deps, mention({ id: 'm2', conversationId: 'c2', authorId: 'a2', authorHandle: 'eve', text: `${post} stop` })),
+      'skipped',
+      `${label}: stranger stop refused`,
+    );
+    assert.equal(w.selfOptins.read().hosts[HOST_ID]?.handle, 'Ada_X', `${label}: binding kept after stranger stop`);
+
+    // The bound handle itself can always revoke consent.
+    assert.equal(
+      await handleMention(w.deps, mention({ id: 'm3', conversationId: 'c3', authorHandle: 'ada_x', text: `${post} stop` })),
+      'replied',
+      `${label}: bound handle stop succeeds`,
+    );
+    assert.deepEqual(w.selfOptins.read().hosts, {}, `${label}: binding removed`);
+    assert.equal(w.posts.at(-1)!.text, OPTIN_REPLY.unbound, `${label}: unbound reply sent`);
+    assert.ok(w.sent.some((t) => t.startsWith('opt-out: @ada_x is no longer named as a host')), `${label}: Drew notified`);
+  }
+});
+
 test("Drew's blocklist added after an opt-in stops the naming on the next config load", async () => {
   const w = world();
   await handleMention(w.deps, mention({ text: w.door.codeFor('lease', 'L1') }));

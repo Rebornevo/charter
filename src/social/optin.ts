@@ -127,7 +127,10 @@ const NOUN: Record<Section, string> = { renters: 'a renter', grants: 'a grantee'
 /** Who a valid opt-in is for, or why it is refused. Reasons never quote the code. */
 function subjectFor(p: Exclude<ParsedOptin, { kind: 'malformed' }>, handle: string, src: Sources, excluded: ReadonlySet<string>): { section: Section; key: string } | { refused: string } {
   if (p.kind === 'host') {
-    const h = src.hosts.find((r) => r.hostId === p.hostId);
+    // Revoking an existing host opt-in checks the stored binding in selfOptins.update (mine),
+    // so a dropped host or one that removed/changed xHandle in its offer can still opt out.
+    if (p.stop) return { section: 'hosts', key: p.hostId.toLowerCase() };
+    const h = src.hosts.find((r) => r.hostId.toLowerCase() === p.hostId);
     if (!h || h.state === 'dropped') return { refused: 'unknown host' };
     const stated = (h.offer as { xHandle?: unknown } | undefined)?.xHandle;
     if (typeof stated !== 'string' || stated.toLowerCase() !== handle.toLowerCase()) return { refused: 'the host offer does not name this handle' };
