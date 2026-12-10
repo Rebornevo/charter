@@ -176,3 +176,25 @@ test('a home the door opened on another offer (where the home lives) is named, n
   const same = { ...c, get: async () => ({ status: 200, body: { lease: { id: LEASE, state: 'awaiting_first_tick', paidIntervals: 0 }, offer: { ...other, offerId: OFFER_ID } } }) } as unknown as DoorClient;
   assert.equal((await doorHostApi(same, OFFER_ID).open(homeJob(['ssh-ed25519 AAAA']))).leaseId, LEASE);
 });
+
+test('a home opened but not read back is named by lease id, so it can still be renewed', async () => {
+  const LEASE = 'c'.repeat(32);
+  // The door opened the lease, then the read that checks which offer holds the home fails:
+  // the error must carry the id, or the opened lease can never be renewed or even read.
+  for (const get of [
+    async () => ({ status: 500, body: { error: 'boom' } }),
+    async () => {
+      throw new Error('socket hang up');
+    },
+  ]) {
+    const c = {
+      post: async () => ({ status: 200, body: { leaseId: LEASE, state: 'awaiting_first_tick' } }),
+      get,
+      pay: async () => assert.fail('nothing is paid'),
+    } as unknown as DoorClient;
+    await assert.rejects(
+      doorHostApi(c, OFFER_ID).open(homeJob(['ssh-ed25519 AAAA'])),
+      (e: unknown) => e instanceof Error && e.message.includes(LEASE) && /nothing was paid/.test(e.message),
+    );
+  }
+});
