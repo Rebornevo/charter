@@ -41,9 +41,20 @@ test('discovery ignores announcements without a uuid, an rdns or a request funct
     null,
     { info: { name: 'x', rdns: 'x' }, provider: fake('x') },
     { info: { uuid: 'u', name: 'x' }, provider: fake('x') },
+    { info: { uuid: 'u', name: 'x', rdns: '' }, provider: fake('x') },
     { info: { uuid: 'u', name: 'x', rdns: 'x' }, provider: {} },
   ]) target.dispatchEvent(new CustomEvent(ANNOUNCE_EVENT, { detail }));
   assert.equal(found.length, 0);
+});
+
+test('two wallets announcing an empty rdns are ignored, so the page can still connect through window.ethereum', () => {
+  const target = windowWith();
+  const found = discoverWallets(target);
+  target.dispatchEvent(new CustomEvent(ANNOUNCE_EVENT, { detail: { info: { uuid: 'u1', name: 'x', rdns: '' }, provider: fake('x') } }));
+  target.dispatchEvent(new CustomEvent(ANNOUNCE_EVENT, { detail: { info: { uuid: 'u2', name: 'y', rdns: '' }, provider: fake('y') } }));
+  assert.equal(found.length, 0);
+  const eth = fake('injected');
+  assert.deepEqual(chooseWallet(found, undefined, eth), { kind: 'provider', provider: eth });
 });
 
 test('one announced wallet is used even when window.ethereum is another', () => {

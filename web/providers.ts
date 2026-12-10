@@ -27,7 +27,7 @@ export const NO_WALLET = 'No browser wallet found. Install one such as MetaMask,
 function parseAnnounce(detail: unknown): AnnouncedWallet | undefined {
   const d = detail as { info?: Partial<WalletInfo>; provider?: { request?: unknown } } | null | undefined;
   const i = d?.info;
-  if (!i || typeof i.uuid !== 'string' || !i.uuid || typeof i.name !== 'string' || typeof i.rdns !== 'string') return undefined;
+  if (!i || typeof i.uuid !== 'string' || !i.uuid || typeof i.name !== 'string' || typeof i.rdns !== 'string' || !i.rdns) return undefined;
   if (typeof d.provider?.request !== 'function') return undefined;
   return { info: { uuid: i.uuid, name: i.name, icon: typeof i.icon === 'string' ? i.icon : '', rdns: i.rdns }, provider: d.provider as Eip1193 };
 }
