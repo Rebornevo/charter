@@ -13,6 +13,23 @@ first.
 A fix for an issue you opened yourself is merged only when the bug can happen on the live service: say in
 the issue which caller reaches it. A check on an input no caller can produce is closed.
 
+These are not bugs on the live service, and a pull request for one is closed without review:
+
+- a state or log file that the operator edited by hand, or that a crash or a full disk left damaged
+  or torn;
+- an operator command, flag or script argument typed wrong, or an environment variable set to a value
+  the docs do not allow;
+- a date or number beyond what the code's own writers ever produce.
+
+### Limits
+
+- Have at most three pull requests open at a time. Past three, the newest are closed without review;
+  open one again once one of yours is merged or closed.
+- One pull request per kind of fix. The same guard applied in several places goes in one pull request,
+  not one per file.
+- Before opening a pull request, check the open ones. A second pull request for an issue that already
+  has one is closed unless it says why it is better.
+
 ## Before you open a pull request
 
 You need Node 22 and Python 3 with NumPy (the python job's tests run it).
