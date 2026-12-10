@@ -187,7 +187,7 @@ paid from their account.
   state is anything else (`short` means their account lacks USDC).
 - Charter pulls up to a day of rent at a time. To end it: `POST /v1/allowances/<id>/stop` with the same
   header; what was pulled and not spent goes back to your person. They can also cancel from their Base Account.
-- Homes only, not jobs, and one live allowance per home.
+- Homes only, not jobs, and one approved allowance per home; a waiting link nobody approved yet does not block a fresh one.
 
 ## Referrals: earn a share by bringing a renter
 

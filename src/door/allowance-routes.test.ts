@@ -139,16 +139,29 @@ test('a bad body is 400', async () => {
   s.close();
 });
 
-test('a second request for the same home is 409 already_live and does not name the first', async () => {
+test('a waiting allowance does not block a fresh link; an approved one does, without naming it', async () => {
   const s = await start();
-  const a = await made(s);
-  const r = await s.create();
-  assert.equal(r.status, 409);
-  const text = await r.text();
-  // Anyone who knows a home's public keys may ask; the live allowance's id is never handed out.
-  assert.deepEqual(JSON.parse(text), { error: 'already_live' });
-  assert.ok(!text.includes(a.allowanceId));
-  s.close();
+  try {
+    // Anyone who knows a home's public keys may ask first; that waiting link must not block the owner,
+    // and a lost first response must be recoverable the same way.
+    const squat = await made(s);
+    const owner = await made(s);
+    assert.notEqual(owner.allowanceId, squat.allowanceId);
+    assert.ok(s.allowances.tokenOk(owner.allowanceId, owner.ownerToken));
+    // Approval is the claim: the other waiting link expires and can no longer be approved.
+    assert.equal((await s.call('POST', `/v1/allowances/${owner.allowanceId}/permission`, permission())).status, 200);
+    assert.equal(s.allowances.get(squat.allowanceId)!.state, 'expired');
+    const late = await s.call('POST', `/v1/allowances/${squat.allowanceId}/permission`, permission({ salt: '0x02' }));
+    assert.equal(late.status, 409);
+    // Now issuing refuses, and never names the approved allowance.
+    const r = await s.create();
+    assert.equal(r.status, 409);
+    const text = await r.text();
+    assert.deepEqual(JSON.parse(text), { error: 'already_live' });
+    assert.ok(!text.includes(owner.allowanceId));
+  } finally {
+    s.close();
+  }
 });
 
 test('requests are rate limited like pitches', async () => {
@@ -451,33 +464,47 @@ test('keepHome at hour 672 with a new allowance and its token', async () => {
   s.close();
 });
 
-test('a second read offers no keepHome: a live allowance is never handed out without its token', async () => {
+test('repeat reads return the same keepHome link, so a lost first response is recoverable and reads store nothing new', async () => {
   const s = await start();
-  const g = await activeGrant(s, 700);
-  const a = (await owner(s, g.grantId)).keepHome!;
-  assert.ok(a.ownerToken);
-  assert.equal((await owner(s, g.grantId)).keepHome, undefined);
-  assert.equal(s.allowances.all().length, 1);
-  s.close();
+  try {
+    const g = await activeGrant(s, 700);
+    const a = (await owner(s, g.grantId)).keepHome!;
+    for (let i = 0; i < 20; i++) {
+      const b = (await owner(s, g.grantId)).keepHome!;
+      assert.equal(b.allowanceId, a.allowanceId);
+      assert.equal(b.ownerToken, a.ownerToken);
+    }
+    assert.equal(s.allowances.all().length, 1, 'twenty-one owner reads stored one allowance, not twenty-one');
+    assert.ok(s.allowances.tokenOk(a.allowanceId, a.ownerToken!));
+    assert.equal((await s.call('POST', `/v1/allowances/${a.allowanceId}/permission`, permission())).status, 200);
+    assert.equal((await owner(s, g.grantId)).keepHome, undefined, 'approved: no more keepHome');
+  } finally {
+    s.close();
+  }
 });
 
-test('keepHome never hands out an allowance someone else made for the home', async () => {
+test('keepHome is not blocked by, and never hands out, a waiting allowance someone else made', async () => {
   const s = await start();
-  // A squatter who knows the home's public keys asks first.
-  const squat = await made(s);
-  const g = await activeGrant(s, 700);
-  const view = await owner(s, g.grantId);
-  assert.equal(view.keepHome, undefined);
-  assert.ok(!JSON.stringify(view).includes(squat.allowanceId));
-  // Stopping, too, is live: no keepHome until it is over, then a fresh one with its own token.
-  s.allowances.update(squat.allowanceId, { state: 'approved' });
-  s.allowances.update(squat.allowanceId, { state: 'stopping' });
-  assert.equal((await owner(s, g.grantId)).keepHome, undefined);
-  s.allowances.update(squat.allowanceId, { state: 'ended', endReason: 'stopped' });
-  const k = (await owner(s, g.grantId)).keepHome!;
-  assert.notEqual(k.allowanceId, squat.allowanceId);
-  assert.ok(s.allowances.tokenOk(k.allowanceId, k.ownerToken!));
-  s.close();
+  try {
+    // A squatter who knows the home's public keys asks first, before the last 48 hours.
+    const squat = await made(s);
+    const g = await activeGrant(s, 700);
+    const k = (await owner(s, g.grantId)).keepHome!;
+    assert.notEqual(k.allowanceId, squat.allowanceId);
+    assert.ok(s.allowances.tokenOk(k.allowanceId, k.ownerToken!));
+    assert.ok(!s.allowances.tokenOk(squat.allowanceId, k.ownerToken!), 'the squatter link keeps its own token');
+    // Approved, then stopping, does block: no keepHome until it is over, then a fresh one.
+    s.allowances.update(squat.allowanceId, { state: 'approved' });
+    s.allowances.update(squat.allowanceId, { state: 'stopping' });
+    assert.equal((await owner(s, g.grantId)).keepHome, undefined);
+    s.allowances.update(squat.allowanceId, { state: 'ended', endReason: 'stopped' });
+    // k is still waiting, which does not block either.
+    const fresh = (await owner(s, g.grantId)).keepHome!;
+    assert.notEqual(fresh.allowanceId, squat.allowanceId);
+    assert.ok(s.allowances.tokenOk(fresh.allowanceId, fresh.ownerToken!));
+  } finally {
+    s.close();
+  }
 });
 
 test('the public grant view never has keepHome', async () => {

@@ -458,7 +458,7 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
             ),
             '400': error('The body is not valid.'),
             '404': error('no_home: the home has not paid its first hour yet.'),
-            '409': error('already_live: this home already has a live allowance.'),
+            '409': error('already_live: this home already has an approved allowance. A waiting one does not block a fresh link.'),
             '429': error('rate_limited'),
           },
         },
@@ -481,7 +481,7 @@ export function openApiDoc(prices: Micro[], max: Micro, usd: (m: Micro) => strin
           security: [],
           parameters: [allowanceIdParam],
           requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-          responses: { '200': json({ type: 'object' }), '400': error('The permission does not match the allowance.'), '404': error('not_found'), '409': error('not_waiting, or permission_in_use.') },
+          responses: { '200': json({ type: 'object' }), '400': error('The permission does not match the allowance.'), '404': error('not_found'), '409': error('not_waiting, permission_in_use, or already_live (another allowance for the home was approved first).') },
         },
       },
       '/v1/allowances/{id}/stop': {

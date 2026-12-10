@@ -403,6 +403,9 @@ export function doorApp(deps: DoorDeps): express.Express {
   const partInflight = new Map<string, Promise<unknown>>();
   /** Leases with a tick in flight: one at a time. */
   const ticking = new Set<string>();
+  /** The keep-home link last handed to each grant's owner, so repeat reads return the same link
+   *  instead of appending a fresh waiting allowance to the store on every read. */
+  const keepHomeLinks = new Map<string, { allowanceId: string; ownerToken: string }>();
   /** Payment keys claimed by a request that has not finished verifying. */
   const claimed = new Set<string>();
   const partFile = (id: string, part: number): string => join(deps.dataDir, 'output', id, `${part}.json`);
@@ -544,12 +547,23 @@ export function doorApp(deps: DoorDeps): express.Express {
       const view = { ...ownerView(g), ...(deps.social ? { social: socialView(deps.social, 'grant', g.grantId) } : {}) };
       // The last 48 hours of a paid grant: hand the grantee a link its person can use to keep the home paid.
       const tickMicro = g.leaseId ? priceOf(g.leaseId) : undefined;
-      // Offered only when this read can make the allowance itself, so its token always goes with it: a live
-      // allowance someone else asked for (anyone who knows the home's public keys can) is never handed out.
-      if (deps.allowances && deps.allowAddress && deps.allowToken && g.state === 'active' && g.paidHours >= KEEP_HOME_FROM_HOURS && tickMicro !== undefined && !deps.allowances.liveForHome(g.homeId)) {
+      // Offered only when this read can make the allowance itself, so its token always goes with it: an
+      // allowance someone else asked for (anyone who knows the home's public keys can) is never handed
+      // out. A merely waiting one does not block the offer either, or a squatter could suppress the
+      // keep-home link for the grant's whole last 48 hours; only an approved-or-later allowance does.
+      if (deps.allowances && deps.allowAddress && deps.allowToken && g.state === 'active' && g.paidHours >= KEEP_HOME_FROM_HOURS && tickMicro !== undefined && !deps.allowances.claimedForHome(g.homeId)) {
         const pageUrl = deps.allowPageUrl ?? 'https://charterhome.dev/allow';
-        const ownerToken = randomBytes(32).toString('hex');
-        const a = deps.allowances.add({ sshKeys: g.sshKeys, image: g.image, tickMicro }, ownerToken);
+        // claimedForHome above expired any stale waiting allowance, so a cached link still
+        // waiting is live: hand it back rather than minting (and storing) a new one per read.
+        const cached = keepHomeLinks.get(g.grantId);
+        const existing = cached ? deps.allowances.get(cached.allowanceId) : undefined;
+        const reuse = existing && existing.state === 'waiting' && existing.homeId === g.homeId && existing.image === g.image
+          && existing.tickMicro === tickMicro.toString() && deps.allowances.tokenOk(existing.allowanceId, cached!.ownerToken)
+          ? { a: existing, ownerToken: cached!.ownerToken }
+          : undefined;
+        const ownerToken = reuse?.ownerToken ?? randomBytes(32).toString('hex');
+        const a = reuse?.a ?? deps.allowances.add({ sshKeys: g.sshKeys, image: g.image, tickMicro }, ownerToken);
+        keepHomeLinks.set(g.grantId, { allowanceId: a.allowanceId, ownerToken });
         const approveUrl = `${pageUrl}?id=${a.allowanceId}`;
         return void res.json({ ...view, keepHome: { allowanceId: a.allowanceId, ownerToken, approveUrl, state: a.state, message: `Your grant ends soon. To keep this home after it, send your person this message as it is:\n\n${personMessage(approveUrl)}` } });
       }
@@ -648,9 +662,10 @@ export function doorApp(deps: DoorDeps): express.Express {
       const own = ownLease(homeId);
       const paid = ledger.all().some((l) => l.homeId === homeId && l.ticksPaidByRenter > 0);
       if (!own || !paid) return void res.status(404).json({ error: 'no_home' });
-      const live = allowances.liveForHome(homeId);
-      // Never the live one's id: anyone who knows a home's public keys can ask.
-      if (live) return void res.status(409).json({ error: 'already_live' });
+      // A waiting allowance is not the singleton: anyone who knows a home's public keys can ask for
+      // one, so it must not block the owner (or a lost first response) from getting a usable link.
+      // Only an approved-or-later allowance refuses, and never by naming it.
+      if (allowances.claimedForHome(homeId)) return void res.status(409).json({ error: 'already_live' });
       const token = randomBytes(32).toString('hex');
       const a = allowances.add({ sshKeys: v.sshKeys, image: v.image, tickMicro: priceOf(own.leaseId)! }, token);
       res.status(201).json({ allowanceId: a.allowanceId, ownerToken: token, approveUrl: `${pageUrl}?id=${a.allowanceId}`, state: a.state, next: `/v1/allowances/${a.allowanceId}` });
@@ -675,7 +690,11 @@ export function doorApp(deps: DoorDeps): express.Express {
       if (!v.ok) return void res.status(400).json({ error: v.error });
       // One permission, one allowance: a permission is public on chain once used, so a copy is refused.
       if (allowances.permissionHolder(v.signed.permission.account, v.signed.permission.salt) !== undefined) return void res.status(409).json({ error: 'permission_in_use' });
-      res.json(allowancePageView(allowances.update(id, { state: 'approved', signed: v.signed, account: v.signed.permission.account }), spender));
+      // Approval is the claim: if another allowance for this home was approved first, this link lost.
+      if (allowances.claimedForHome(a.homeId)) return void res.status(409).json({ error: 'already_live' });
+      const approved = allowances.update(id, { state: 'approved', signed: v.signed, account: v.signed.permission.account });
+      allowances.expireWaitingForHome(a.homeId, id);
+      res.json(allowancePageView(approved, spender));
     });
     app.post('/v1/allowances/:id/stop', (req, res) => {
       const id = String(req.params.id);
