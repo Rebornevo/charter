@@ -351,6 +351,16 @@ test('charter_offers passes each host\'s operator and record through', async () 
   assert.deepEqual(offers.offers[0].record, record);
 });
 
+test('charter_offers passes hiddenEgress and hiddenHost through, as charter_fetch_pages tells the agent to read them', async () => {
+  const d = door({ '/v1/offers': [{ ...OFFER, hiddenHost: true, hiddenEgress: true }, { ...OFFER, offerId: 'host:two', hiddenHost: false, hiddenEgress: false }] });
+  const { call } = await connect(options({ makeKey: false }), d.fetchFn);
+  const offers = JSON.parse((await call('charter_offers')).text);
+  assert.equal(offers.offers[0].hiddenEgress, true);
+  assert.equal(offers.offers[0].hiddenHost, true);
+  assert.equal(offers.offers[1].hiddenEgress, false);
+  assert.equal(offers.offers[1].hiddenHost, false);
+});
+
 test('a private key handed to charter_rent_home is refused before anything is sent', async () => {
   const d = door({ '/v1/offers': [OFFER] });
   const { call } = await connect(options(), d.fetchFn);

@@ -401,6 +401,8 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
           cpu: x.cpu,
           memoryMiB: x.memoryMiB,
           images: x.images,
+          hiddenHost: x.hiddenHost,
+          hiddenEgress: x.hiddenEgress,
           home: x.home ?? null,
           operator: x.operator ?? null,
           record: x.record ?? null,
