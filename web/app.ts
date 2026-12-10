@@ -1,7 +1,7 @@
 import type { Lease } from '../src/types.js';
 import { ago, clock, decodeOutput, duration, formatUsdc, landingLink, offerFreshness, parseOffer, perHourNote, recordLabel, shortHex, sizeLabel, type JobOutput, type PublicOffer, type PythonOutput } from './format.js';
 import { call, makePost, type Answer, type DoorInfo } from './pay.js';
-import { nextTickAt, pollMs } from './schedule.js';
+import { leaseSettled, nextTickAt, pollMs } from './schedule.js';
 import { applyStatus, clearHalt, newTickState, runTick, shouldTick, type TickState } from './ticker.js';
 import { CHOOSE_WALLET, NO_WALLET, chooseWallet, discoverWallets, requestAccounts } from './providers.js';
 import { BASE_CHAIN_ID_HEX, type Eip1193 } from './wallet.js';
@@ -730,7 +730,7 @@ function step(p: LeasePage): void {
   if (!p.alive) return;
   const now = Date.now();
   const final = isFinal(p.t.lease);
-  const settled = final && !!p.t.lease?.landing && p.output.state !== 'loading' && p.output.state !== 'idle';
+  const settled = leaseSettled(p.t.lease, p.output.state);
   if (!p.polling && !settled && now - p.lastPoll >= (final ? POLL_FINAL_MS : pollMs(p.offer?.intervalSeconds))) void poll(p);
   if ((dev || wallet) && shouldTick(p.t, now)) void payTick(p);
   render(p);

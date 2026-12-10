@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Lease } from '../src/types.js';
-import { nextTickAt, pollMs } from './schedule.js';
+import { leaseSettled, nextTickAt, pollMs } from './schedule.js';
 
 function lease(over: Partial<Lease>): Lease {
   return {
@@ -47,4 +47,25 @@ test('pollMs: every 5 s on a short or unknown interval, a sixtieth of the interv
   assert.equal(pollMs(30), 5_000);
   assert.equal(pollMs(300), 5_000);
   assert.equal(pollMs(3600), 60_000);
+});
+
+test('leaseSettled: a closed lease with its landing known has nothing left to poll for, output or not', () => {
+  const landing = { chain: 'base', tx: '0x' + '1'.repeat(64), shared: false };
+  // A closed lease never loads output (only a done job does), so its output stays idle for good:
+  // requiring a loaded output here would poll the door every 15 s for as long as the tab is open.
+  assert.equal(leaseSettled(lease({ state: 'closed', closedReason: 'missed_tick', paidIntervals: 3, landing }), 'idle'), true);
+  assert.equal(leaseSettled(lease({ state: 'closed', closedReason: 'missed_tick', paidIntervals: 3 }), 'idle'), false, 'no landing yet: still worth a poll');
+});
+
+test('leaseSettled: a done home has no output to load; a done job settles once its output is in', () => {
+  const landing = { chain: 'base', tx: '0x' + '1'.repeat(64), shared: false };
+  const home = { image: 'charter-home', args: { SSH_KEYS: 'ssh-ed25519 AAAA' } };
+  assert.equal(leaseSettled(lease({ state: 'done', job: home, paidIntervals: 3, landing }), 'idle'), true);
+  assert.equal(leaseSettled(lease({ state: 'done', paidIntervals: 3, landing }), 'idle'), false, 'the output is still to load');
+  assert.equal(leaseSettled(lease({ state: 'done', paidIntervals: 3, landing }), 'loading'), false);
+  assert.equal(leaseSettled(lease({ state: 'done', paidIntervals: 3, landing }), 'done'), true);
+  assert.equal(leaseSettled(lease({ state: 'done', paidIntervals: 3, landing }), 'error'), true);
+  assert.equal(leaseSettled(lease({ state: 'done', paidIntervals: 3 }), 'done'), false, 'no landing yet');
+  assert.equal(leaseSettled(lease({ state: 'running', paidIntervals: 3, landing }), 'done'), false);
+  assert.equal(leaseSettled(undefined, 'idle'), false);
 });

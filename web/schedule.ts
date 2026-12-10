@@ -1,3 +1,4 @@
+import { HOME_IMAGES } from '../src/images.js';
 import { tickLeadMs } from '../src/lease.js';
 import type { Lease } from '../src/types.js';
 
@@ -33,4 +34,16 @@ export function nextTickAt(lease: Lease, now: number, intervalSeconds?: number):
     default:
       return null;
   }
+}
+
+/**
+ * Whether the lease page has nothing left to learn, so it stops polling: the lease is over, its
+ * landing is known, and no output is still to come. Only a done job loads output, so a closed
+ * lease and a done home settle with their output still idle; requiring a loaded output of them
+ * would poll the door for as long as the tab stays open.
+ */
+export function leaseSettled(lease: Lease | undefined, outputState: 'idle' | 'loading' | 'done' | 'error'): boolean {
+  if (!lease || (lease.state !== 'done' && lease.state !== 'closed') || !lease.landing) return false;
+  if (outputState === 'done' || outputState === 'error') return true;
+  return outputState === 'idle' && (lease.state === 'closed' || HOME_IMAGES.includes(lease.job.image));
 }
