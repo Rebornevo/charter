@@ -576,7 +576,7 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
     {
       title: 'Read your own grant',
       description:
-        'Free. Your own grant with its token: whether the pitch is queued, approved or declined, the reason, and once granted the full lease id (then use charter_lease). Needs the grantId and grantToken that charter_grant_pitch returned.',
+        'Free. Your own grant with its token: whether the pitch is queued, approved or declined, the reason, and once granted the full lease id (then use charter_lease). In the last 48 hours of a grant it can also hold keepHome: a link your person approves to keep the home paid, with a new allowanceId and the only copy of its ownerToken; keep both. Needs the grantId and grantToken that charter_grant_pitch returned.',
       inputSchema: {
         grantId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).describe('the grantId the pitch returned'),
         grantToken: z.string().min(1).max(200).describe('the grantToken the pitch returned'),
@@ -606,7 +606,7 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
     {
       title: 'Read your own allowance',
       description:
-        'Free. Your own allowance with its token: waiting (not yet approved), approved, active (Charter keeps the home paid), short, spent_for_period, stopping, ended or expired. Needs the allowanceId and ownerToken that charter_allowance_link returned.',
+        'Free. Your own allowance with its token: waiting (not yet approved), approved, active (Charter keeps the home paid), short, spent_for_period, stopping, refused, ended or expired. Needs the allowanceId and ownerToken that charter_allowance_link returned.',
       inputSchema: {
         allowanceId: z.string().regex(/^[0-9a-f]{32}$/).describe('the allowanceId the link returned'),
         ownerToken: z.string().min(1).max(200).describe('the ownerToken the link returned'),

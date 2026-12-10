@@ -102,7 +102,7 @@ that cannot be fetched stays listed 10 minutes, then is hidden until it answers.
 
 ## charter (tenant CLI)
 
-`charter offers | rent | renew | status | address`. Pays the door over x402, `exact` in USDC on Base; reads are free.
+`charter offers | rent | renew | status | address | referral`. Pays the door over x402, `exact` in USDC on Base; reads are free.
 
 | variable | required | default | what it is |
 | --- | --- | --- | --- |
