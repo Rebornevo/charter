@@ -199,3 +199,32 @@ test('a home that does not start answering within the timeout answers 502', asyn
     await new Promise((x) => home.close(x));
   }
 });
+
+test('a client that disconnects mid-stream releases the upstream connection to the home', async () => {
+  let homeClosed = false;
+  const home = createServer((_req, res) => {
+    res.on('close', () => { homeClosed = true; });
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('first');
+    setTimeout(() => { if (!res.destroyed) res.end('second'); }, 5000).unref();
+  });
+  const homePort = await listen(home);
+  const r = await router((id) => (id === ID ? { port: homePort } : undefined), 50);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: r.port, path: '/', headers: { host: NAME } }, (res) => {
+        res.once('data', () => { req.destroy(); resolve(); });
+      });
+      req.on('error', () => { /* our own destroy */ });
+      req.end();
+      setTimeout(() => reject(new Error('never received the first chunk')), 2000).unref();
+    });
+    const deadline = Date.now() + 1000;
+    while (!homeClosed && Date.now() < deadline) await new Promise((x) => setTimeout(x, 20));
+    assert.equal(homeClosed, true, 'the home still holds the abandoned stream open after the client went away');
+  } finally {
+    await r.close();
+    home.closeAllConnections();
+    await new Promise((x) => home.close(x));
+  }
+});

@@ -84,6 +84,10 @@ export function homeWebHandler(deps: HomeWebDeps): RequestListener {
     up.on('timeout', () => up.destroy(new Error('timeout')));
     up.on('error', () => note(res, 502, `Nothing in this home is answering on port ${HOME_WEB_PORT}.`));
     req.on('aborted', () => up.destroy());
+    // Once answering starts there is no socket timeout left to reap an abandoned stream, and
+    // 'aborted' does not fire for a completed GET: if the caller goes away mid-answer, release
+    // the home. On a normal finish this fires after the answer has ended, so it is a no-op.
+    res.on('close', () => up.destroy());
     req.pipe(up);
   };
 }
