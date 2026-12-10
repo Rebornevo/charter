@@ -455,7 +455,27 @@ export function build(o: Options, log: (line: string) => void, fetchFn: typeof f
     },
     lease: async (leaseId) => {
       const { view } = await lease(deps, leaseId);
-      if ((view.state === 'done' || view.state === 'closed') && view.outputParts > 0) return { lease: view, output: await output(deps, leaseId, view.outputParts) };
+      if ((view.state === 'done' || view.state === 'closed') && view.outputParts > 0) {
+        try {
+          return { lease: view, output: await output(deps, leaseId, view.outputParts) };
+        } catch (e) {
+          // A finished lease's status is free and kept for good, but reading its output spends budget
+          // and can fail (429 once the budget is spent, 502 once the host is gone): keep the lease,
+          // as runJob does, so the agent can retry the free read instead of losing the lease. The
+          // limit errors from output() are deterministic instead — the lease names more parts than
+          // are ever read, or its output is over the readable size — so calling charter_lease again
+          // returns the same error every time; do not advise a retry for those.
+          const msg = (e as Error).message;
+          const limit = /at most \d+ are read|over \d+ bytes; not read further/.test(msg);
+          return {
+            lease: view,
+            outputError: msg,
+            next: limit
+              ? `The lease finished but its output cannot be read (${msg}). Do not retry: the output exceeds what charter_lease ever reads.`
+              : `The lease finished but its output could not be read (${msg}). Call charter_lease again; it costs nothing.`,
+          };
+        }
+      }
       return { lease: view };
     },
     extend: async (leaseId, hours) => {
