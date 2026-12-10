@@ -103,7 +103,7 @@ async function releaseHome(deps: LoopDeps, l: Lease, now: number): Promise<void>
 
 /**
  * Close, stop, and for a home release it. Exported for the tick handler, so a home whose container
- * cannot start after a paid tick 0 is released the same way: onion retired, disk kept as paid.
+ * cannot start on tick 0 is released the same way; that tick never settles, so it closes unpaid.
  */
 export async function closeAndStop(deps: LoopDeps, l: Lease, reason: NonNullable<Lease['closedReason']>, now: number): Promise<void> {
   const closed = close(deps, l, reason);
