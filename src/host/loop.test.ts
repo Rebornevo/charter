@@ -705,3 +705,61 @@ test('windowTick stores no https address for a home lease opened with WEB=0', as
   assert.deepEqual(store.get('h')!.access, { ssh: SSH }, 'WEB=0: SSH only');
   assert.deepEqual(store.get('g')!.access, { ssh: SSH, http: { url: 'https://h.example', port: 8080 } }, 'any other home keeps its https address');
 });
+
+test('homeSweep running during stop or retireHome cannot delete a newly paid home\'s disk', async () => {
+  for (const phase of ['stop', 'retireHome'] as const) {
+    const store = new LeaseStore();
+    store.put(homeLease({ id: 'paid', paidIntervals: 1 }));
+    const homes = homeStore({ homeId: HOME_ID, paidOnce: false });
+    const removed: string[] = [];
+    const now = T0 + 30_000 + GRACE_MS + 1;
+    let sweptDuringAwait: string[] | undefined;
+    let deps!: LoopDeps;
+    const { r } = fakeRunner({
+      stop: async () => {
+        if (phase === 'stop') sweptDuringAwait = await homeSweep(deps);
+      },
+      retireHome: async () => {
+        if (phase === 'retireHome') sweptDuringAwait = await homeSweep(deps);
+      },
+      removeHome: async (id) => void removed.push(id),
+    });
+    deps = { store, runner: r, homes, now: () => now };
+
+    await windowTick(deps);
+    assert.deepEqual(sweptDuringAwait, [], `sweep during ${phase} must not remove a paid home`);
+    assert.deepEqual(removed, [], `removeHome must not be called during ${phase}`);
+    assert.deepEqual(homes.get(HOME_ID), { homeId: HOME_ID, port: 22000, createdAt: T0, paidOnce: true, lastClosedAt: now });
+  }
+});
+
+test('a paid home is marked paidOnce before its lease is written closed, surviving a crash mid-stop', async () => {
+  const store = new LeaseStore();
+  store.put(homeLease({ id: 'paid', paidIntervals: 1 }));
+  const homes = homeStore({ homeId: HOME_ID, paidOnce: false });
+  const now = T0 + 30_000 + GRACE_MS + 1;
+  let recordAtStop: HomeRecord | undefined;
+  let leaseStateAtStop: string | undefined;
+  const { r } = fakeRunner({
+    stop: async () => {
+      leaseStateAtStop = store.get('paid')!.state;
+      recordAtStop = homes.get(HOME_ID);
+      // Simulate process exit / crash before stop returns.
+      await new Promise<void>(() => undefined);
+    },
+  });
+  const deps: LoopDeps = { store, runner: r, homes, now: () => now };
+
+  void windowTick(deps);
+  await tick();
+  assert.equal(leaseStateAtStop, 'closed');
+  assert.deepEqual(recordAtStop, { homeId: HOME_ID, port: 22000, createdAt: T0, paidOnce: true, lastClosedAt: now });
+
+  // A sweep after restart keeps the disk for HOME_RETENTION_MS, then removes it once due.
+  const removed: string[] = [];
+  const afterRestart = fakeRunner({ removeHome: async (id) => void removed.push(id) }).r;
+  assert.deepEqual(await homeSweep({ store, runner: afterRestart, homes, now: () => now + HOME_RETENTION_MS - 1 }), []);
+  assert.deepEqual(removed, []);
+  assert.deepEqual(await homeSweep({ store, runner: afterRestart, homes, now: () => now + HOME_RETENTION_MS }), [HOME_ID]);
+  assert.deepEqual(removed, [HOME_ID]);
+});

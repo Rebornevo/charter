@@ -57,6 +57,24 @@ function liveHomeIds(deps: LoopDeps): Set<string> {
   return ids;
 }
 
+function heldByOther(deps: LoopDeps, leaseId: string, homeId: string): boolean {
+  return deps.store.all().some((l) => l.id !== leaseId && isLive(l) && l.homeId === homeId);
+}
+
+/**
+ * Marks a paid home retained before its lease becomes non-live (or before retiring its onion), so
+ * a concurrent homeSweep — or a sweep after a crash mid-stop — never sees a closed paid home with
+ * `paidOnce: false` and deletes its disk instead of keeping it for HOME_RETENTION_MS.
+ */
+function markPaidClosed(deps: LoopDeps, homeId: string, now: number): boolean {
+  const rec = deps.homes?.get(homeId);
+  if (!rec) return false;
+  if (!rec.paidOnce || rec.lastClosedAt !== now) {
+    deps.homes!.put({ ...rec, paidOnce: true, lastClosedAt: now });
+  }
+  return true;
+}
+
 /** Anon or docker trouble with one home is logged, never thrown: it must not stall the loop. */
 async function tryHome(deps: LoopDeps, what: string, f: () => Promise<void>): Promise<boolean> {
   try {
@@ -93,12 +111,10 @@ async function releaseHome(deps: LoopDeps, l: Lease, now: number): Promise<void>
     deps.homes?.delete(homeId);
     return;
   }
-  await tryHome(deps, `retire ${homeId}`, () => deps.runner.retireHome(homeId));
-  if (!rec) {
+  if (!markPaidClosed(deps, homeId, now)) {
     deps.log?.(`home ${homeId}: no record to mark closed`);
-    return;
   }
-  deps.homes!.put({ ...(deps.homes!.get(homeId) ?? rec), paidOnce: true, lastClosedAt: now });
+  await tryHome(deps, `retire ${homeId}`, () => deps.runner.retireHome(homeId));
 }
 
 /**
@@ -106,6 +122,9 @@ async function releaseHome(deps: LoopDeps, l: Lease, now: number): Promise<void>
  * cannot start on tick 0 is released the same way; that tick never settles, so it closes unpaid.
  */
 export async function closeAndStop(deps: LoopDeps, l: Lease, reason: NonNullable<Lease['closedReason']>, now: number): Promise<void> {
+  if (isHome(l) && l.homeId && l.paidIntervals > 0 && !heldByOther(deps, l.id, l.homeId)) {
+    markPaidClosed(deps, l.homeId, now);
+  }
   const closed = close(deps, l, reason);
   await stop(deps, l.id);
   if (isHome(closed)) await releaseHome(deps, closed, now);
