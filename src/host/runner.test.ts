@@ -486,6 +486,19 @@ test('create for a home puts the box on its network with its disk, its port and 
   assert.equal(a.indexOf('--network'), a.indexOf('--dns') - 2);
 });
 
+test('create takes a home job whose keys fail the blob check: a restart must not close a live home opened with a junk key', async () => {
+  const t = await homeSetup();
+  // A home opened before the blob check, with a key the door now refuses: the host re-validates the
+  // stored job on every create, including a restart (loop.ts restartHome), so create must not throw.
+  const junkKeys = normalizeSshKeys(['ssh-ed25519 AAAA'], { checkBlob: false })!;
+  const junkHomeId = homeIdOf(junkKeys);
+  await t.r.ensureHome(junkHomeId);
+  const junk = { image: 'charter-home', args: { SSH_KEYS: 'ssh-ed25519 AAAA' } };
+  await t.r.create('l2', junk);
+  const created = t.calls.some((c) => c.args.some((x, i) => x === '-e' && c.args[i + 1] === 'SSH_KEYS=ssh-ed25519 AAAA'));
+  assert.equal(created, true, 'the junk-key job reached docker create instead of throwing bad_input');
+});
+
 const ROOT_CAPS = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'SETUID', 'SETGID', 'KILL', 'SYS_CHROOT'];
 
 test('on a root host a new home is recorded as layout 2 and its disk is formatted for root', async () => {
@@ -675,7 +688,7 @@ test('ensureHome makes the disk and volume once and refuses a new disk under the
   assert.deepEqual(t.calls.map((c) => c.args.join(' ')), [`volume inspect -f {{index .Options "device"}} ${vol}`]);
 
   // A second home takes the next port.
-  const other = homeIdOf(normalizeSshKeys(['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG90aGVy'])!);
+  const other = homeIdOf(normalizeSshKeys(['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH+5Xa19Jlvv6pYWZvtogKJnlgJAemUowB0YRufXZuwQ'])!);
   assert.equal((await t.r.ensureHome(other)).port, 22001);
 
   const low = await homeSetup(2 * GIB);
@@ -777,7 +790,7 @@ test('two concurrent ensureHome calls for one id make its disk once and agree on
 
 test('two concurrent ensureHome calls for new ids take different ports', async () => {
   const t = await homeSetup();
-  const other = homeIdOf(normalizeSshKeys(['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG90aGVy'])!);
+  const other = homeIdOf(normalizeSshKeys(['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH+5Xa19Jlvv6pYWZvtogKJnlgJAemUowB0YRufXZuwQ'])!);
   const [a, b] = await Promise.all([t.r.ensureHome(HOME_ID), t.r.ensureHome(other)]);
   assert.deepEqual([a.port, b.port], [22000, 22001]);
 });

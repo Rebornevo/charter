@@ -445,7 +445,49 @@ export async function extend(d: Deps, leaseId: string, hours: number): Promise<E
   return { leaseId, hoursPaid: paid, paidUsdc: microToUsdc(cost * BigInt(paid)), paidThrough: through, txs, ...(stopped ? { stopped } : {}) };
 }
 
-const SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$/;
+const SSH_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa) ([A-Za-z0-9+/]+={0,2})( .*)?$/;
+
+/**
+ * Whether `b64` is a real SSH public key blob of `type` — the same rules as the door's src/jobs.ts
+ * isSshKeyBlob: canonical base64 that decodes to length-prefixed wire-format fields which exactly
+ * consume the blob, the first naming the declared type, and the fields that key type requires.
+ */
+function isSshKeyBlob(type: string, b64: string): boolean {
+  const raw = Buffer.from(b64, 'base64');
+  if (raw.toString('base64') !== b64) return false; // non-canonical base64
+  const fields: Buffer[] = [];
+  let off = 0;
+  while (off < raw.length) {
+    if (off + 4 > raw.length) return false;
+    const n = raw.readUInt32BE(off);
+    off += 4;
+    if (off + n > raw.length) return false;
+    fields.push(raw.subarray(off, off + n));
+    off += n;
+  }
+  if (fields.length < 2 || fields[0]?.toString('utf8') !== type) return false;
+  if (type === 'ssh-ed25519') return fields.length === 2 && fields[1]?.length === 32;
+  if (type === 'ssh-rsa') return fields.length === 3 && (fields[1]?.length ?? 0) > 0 && (fields[2]?.length ?? 0) > 0;
+  const ECDSA: Record<string, { curve: string; point: number }> = {
+    'ecdsa-sha2-nistp256': { curve: 'nistp256', point: 65 },
+    'ecdsa-sha2-nistp384': { curve: 'nistp384', point: 97 },
+    'ecdsa-sha2-nistp521': { curve: 'nistp521', point: 133 },
+  };
+  const ecdsa = ECDSA[type];
+  if (!ecdsa) return false;
+  const curveField = fields[1];
+  const pointField = fields[2];
+  if (curveField === undefined || pointField === undefined) return false;
+  return fields.length === 3 && curveField.toString('utf8') === ecdsa.curve
+    && pointField.length === ecdsa.point && pointField[0] === 0x04;
+}
+
+/** Whether a line is one real SSH public key: the right shape and a real key blob behind it. */
+export function isSshKeyLine(k: string): boolean {
+  const m = SSH_KEY.exec(k);
+  if (m === null || m[1] === undefined || m[2] === undefined) return false;
+  return isSshKeyBlob(m[1], m[2]);
+}
 const GRANT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface Pitch {
@@ -476,7 +518,7 @@ export async function pitch(d: Pick<Deps, 'post'>, p: Pitch): Promise<{ grantId:
   if (text.length < 1 || text.length > 2000) throw new Error('the pitch is 1 to 2000 characters');
   const keys = (Array.isArray(p.sshKeys) ? p.sshKeys : []).map((k) => String(k).trim()).filter(Boolean);
   if (keys.length < 1 || keys.length > 8) throw new Error('give 1 to 8 SSH public keys');
-  const bad = keys.find((k) => k.length > 1023 || !SSH_KEY.test(k));
+  const bad = keys.find((k) => k.length > 1023 || !isSshKeyLine(k));
   if (bad !== undefined) throw new Error(/PRIVATE KEY/.test(bad) ? 'that is a private key. Pass the PUBLIC key line only (the .pub file); nothing was sent' : 'each key must be one public key line starting with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa');
   if (p.image !== undefined && p.image !== 'charter-home' && p.image !== 'charter-hermes') throw new Error('the image is charter-home or charter-hermes');
   if (p.link !== undefined && (typeof p.link !== 'string' || p.link.length > 200 || !/^https:\/\//.test(p.link) || !URL.canParse(p.link))) throw new Error('the link is optional, https:// only, at most 200 characters');
@@ -546,7 +588,7 @@ function allowanceArgs(allowanceId: string, ownerToken: string): string {
 export async function allowanceLink(d: Pick<Deps, 'post'>, p: AllowanceRequest): Promise<AllowanceLink> {
   const keys = (Array.isArray(p.sshKeys) ? p.sshKeys : []).map((k) => String(k).trim()).filter(Boolean);
   if (keys.length < 1 || keys.length > 8) throw new Error('give 1 to 8 SSH public keys');
-  const bad = keys.find((k) => k.length > 1023 || !SSH_KEY.test(k));
+  const bad = keys.find((k) => k.length > 1023 || !isSshKeyLine(k));
   if (bad !== undefined) throw new Error(/PRIVATE KEY/.test(bad) ? 'that is a private key. Pass the PUBLIC key line only (the .pub file); nothing was sent' : 'each key must be one public key line starting with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa');
   if (p.image !== undefined && p.image !== 'charter-home' && p.image !== 'charter-hermes') throw new Error('the image is charter-home or charter-hermes');
   const r = await d.post('/v1/allowances', { sshKeys: keys, ...(p.image ? { image: p.image } : {}) });

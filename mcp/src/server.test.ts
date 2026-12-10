@@ -151,7 +151,7 @@ test('a 402 that names another payee is never signed', async () => {
     return new Response('{}', { status: 402, headers: { 'payment-required': Buffer.from(JSON.stringify(req)).toString('base64') } });
   }) as typeof fetch;
   const { call } = await connect(options(), lying);
-  const r = await call('charter_rent_home', { sshKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake me'] });
+  const r = await call('charter_rent_home', { sshKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL6GHRl6kuACvtyvt4Dact1/vOFOty0ZmRPBMUeSCR2k test@charter'] });
   assert.equal(r.isError, true);
   assert.deepEqual(d.seen.signed, []);
 });
@@ -266,6 +266,8 @@ test('a private key handed to charter_rent_home is refused before anything is se
   assert.match(priv.text, /private key.*PUBLIC/s);
   const junk = await call('charter_rent_home', { sshKeys: ['hello'] });
   assert.match(junk.text, /one public key line/);
+  const junkBlob = await call('charter_rent_home', { sshKeys: ['ssh-ed25519 AAAA'] });
+  assert.match(junkBlob.text, /one public key line/, 'a base64 payload that is not a key blob is refused before anything is sent');
   assert.deepEqual(d.seen.urls, []);
 });
 
@@ -352,7 +354,7 @@ test('options come from the environment with safe defaults and refuse a cap that
   assert.throws(() => optionsFromEnv({ CHARTER_MAX_USDC_PER_HOUR: 'lots' }), /not a USDC amount/);
 });
 
-const PITCH = { name: 'Ada', pitch: 'I run a small bot', sshKeys: ['ssh-ed25519 AAAA one'] };
+const PITCH = { name: 'Ada', pitch: 'I run a small bot', sshKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL6GHRl6kuACvtyvt4Dact1/vOFOty0ZmRPBMUeSCR2k test@charter'] };
 
 test('the pitch tool lists as free and passes the door error through', async () => {
   const { client, call } = await connect(options(), door({}, { post: () => new Response(JSON.stringify({ error: 'fund_closed' }), { status: 503 }) }).fetchFn);
@@ -406,7 +408,7 @@ test('charter_grant_status with a token the door refuses says the token does not
   assert.match(r.text, /the token does not match this grant/);
 });
 
-const AKEY = 'ssh-ed25519 AAAA one';
+const AKEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL6GHRl6kuACvtyvt4Dact1/vOFOty0ZmRPBMUeSCR2k test@charter';
 const AID = 'b'.repeat(32);
 
 test('charter_allowance_link is a free POST and hands back the message and token', async () => {
