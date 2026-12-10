@@ -52,6 +52,7 @@ export function normalizeHostUrl(u: string): string | null {
   if (u.includes('?') || u.includes('#')) return null;
   if (!/^\/*$/.test(url.pathname)) return null;
   const host = url.hostname.replace(/\.$/, '');
+  if (!host || host.startsWith('.') || host.endsWith('.') || host.includes('..')) return null;
   const bare = host.replace(/^\[|\]$/g, '');
   if (isIP(bare)) {
     if (blockedAddress(bare)) return null;

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { ChannelConfig } from '@x402/evm';
 import type { Offer } from '../types.js';
 import type { ChannelChain, DoorChannel } from './channel-chain.js';
-import { capitalAllocator, PROBE_RETRY_MS, hostFundingWaiting, HostRegistry, hostIdOf, isProven, leasesTicking, publicRecord, rankOffers, reapChannels, startChannelReaper, successRate } from './hosts.js';
+import { capitalAllocator, PROBE_RETRY_MS, hostFundingWaiting, HostRegistry, hostIdOf, isProven, leasesTicking, normalizeHostUrl, publicRecord, rankOffers, reapChannels, startChannelReaper, successRate } from './hosts.js';
 import { snapshotOffer, type DoorLease } from './ledger.js';
 
 const DAY = 86_400_000;
@@ -34,6 +34,16 @@ test('hostIdOf is the sha256 hex of the normalized url', () => {
   assert.equal(hostIdOf('https://a.example'), createHash('sha256').update('https://a.example').digest('hex'));
   assert.match(hostIdOf('https://a.example'), /^[0-9a-f]{64}$/);
   assert.notEqual(hostIdOf('https://a.example'), hostIdOf('https://b.example'));
+});
+
+test('normalizeHostUrl rejects leading/multiple trailing dots and empty DNS labels', () => {
+  assert.equal(normalizeHostUrl('https://localhost..'), null);
+  assert.equal(normalizeHostUrl('https://foo.localhost..'), null);
+  assert.equal(normalizeHostUrl('https://example.com..'), null);
+  assert.equal(normalizeHostUrl('https://a..example.com'), null);
+  assert.equal(normalizeHostUrl('https://.example.com'), null);
+  assert.equal(normalizeHostUrl('https://.localhost'), null);
+  assert.equal(normalizeHostUrl('https://example.com.'), 'https://example.com');
 });
 
 test('register is idempotent by normalized url and refuses a bad one', () => {
