@@ -200,6 +200,28 @@ test('a stale status never takes back what the page has seen, but a final one is
   assert.equal(s.lease?.state, 'closed');
 });
 
+test('a stale status never takes back the state the page has seen: a finished lease does not tick again', () => {
+  const s = started();
+  s.lease = lease({ state: 'done', paidIntervals: 3, landing: { chain: 'base', tx: '0x1', shared: false } });
+  s.nextIndex = 3;
+  // The door's cached answer, a few seconds old, still says running with paid time that has run out.
+  applyStatus(s, lease({ state: 'running', paidIntervals: 3, paidThrough: 90_000 }));
+  assert.equal(s.lease?.state, 'done');
+  assert.deepEqual(s.lease?.landing, { chain: 'base', tx: '0x1', shared: false });
+  assert.equal(shouldTick(s, 1e12), false, 'nothing is due for a lease that is over');
+});
+
+test('a stale status never takes back the state the page has seen: a running lease is not awaiting its first tick', () => {
+  const s = started();
+  s.lease = lease({ state: 'running', paidIntervals: 2, paidThrough: 150_000 });
+  s.nextIndex = 2;
+  applyStatus(s, lease({ state: 'awaiting_first_tick', paidIntervals: 2, paidThrough: 150_000 }));
+  assert.equal(s.lease?.state, 'running');
+  assert.equal(s.lease?.paidThrough, 150_000);
+  assert.equal(shouldTick(s, 130_000), false, 'the paid time still runs');
+  assert.equal(shouldTick(s, 140_000), true);
+});
+
 test('a page that has left sends nothing and changes nothing after a wait', async () => {
   const s = started();
   let alive = true;

@@ -50,10 +50,20 @@ export const newTickState = (): TickState => ({ lease: undefined, nextIndex: 0, 
 
 const isFinal = (l: Lease | undefined): boolean => l?.state === 'done' || l?.state === 'closed';
 
-/** A stale status (the door caches it for a few seconds) never takes back what this page has already seen. */
+/** How far a lease has come: the state never goes back, and `done` and `closed` are both final. */
+const RANK: Record<Lease['state'], number> = { booting: 0, awaiting_first_tick: 1, running: 2, done: 3, closed: 3 };
+
+/**
+ * A stale status (the door caches it for a few seconds) never takes back what this page has already seen.
+ * A final status is taken whole; otherwise the furthest state and the most paid intervals are kept, whichever
+ * answer carried each. Of two level answers the new read is taken, as the fresher one.
+ */
 function merge(local: Lease | undefined, polled: Lease): Lease {
-  if (!local || isFinal(polled) || polled.paidIntervals >= local.paidIntervals) return polled;
-  return { ...polled, state: local.state, paidIntervals: local.paidIntervals, paidThrough: local.paidThrough };
+  if (!local || isFinal(polled)) return polled;
+  const state = RANK[polled.state] >= RANK[local.state] ? polled : local;
+  const paid = polled.paidIntervals >= local.paidIntervals ? polled : local;
+  if (state === polled && paid === polled) return polled;
+  return { ...state, paidIntervals: paid.paidIntervals, paidThrough: paid.paidThrough };
 }
 
 /** A status read arrived. It lifts the hold on ticks; it does not clear a halt. */
