@@ -259,7 +259,7 @@ test('rent --json on a lease whose host refuses to boot reports the close reason
 
 test('status --json on a home lease reports how to reach it', async () => {
   const clock = { t: 1_000_000 };
-  const access = { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant' } };
+  const access = { ssh: { host: 'host.example.com', port: 2222, user: 'tenant' } };
   const door = fakeDoor({ paidIntervals: 2, clock, access });
   const r = await cli(['status', LEASE, '--json'], {}, door, clock);
   assert.equal(r.code, 0, r.err);
@@ -273,9 +273,9 @@ test('status --json omits access the text path would refuse to print', async () 
   const bad: unknown[] = [
     {},
     { ssh: { host: '-oProxyCommand=x', port: 22, user: 'tenant' } },
-    { ssh: { host: '203.0.113.7', port: 2222, user: 'root' } },
-    { ssh: { host: '203.0.113.7', port: 0, user: 'tenant' } },
-    { ssh: { host: '203.0.113.7', port: 70000, user: 'tenant' } },
+    { ssh: { host: 'host.example.com', port: 2222, user: 'root' } },
+    { ssh: { host: 'host.example.com', port: 0, user: 'tenant' } },
+    { ssh: { host: 'host.example.com', port: 70000, user: 'tenant' } },
   ];
   for (const access of bad) {
     const door = fakeDoor({ paidIntervals: 2, clock, access });
@@ -287,11 +287,11 @@ test('status --json omits access the text path would refuse to print', async () 
 
 test('status --json reports only the validated ssh fields', async () => {
   const clock = { t: 1_000_000 };
-  const access = { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant', extra: 'junk' }, onion: { host: 'x.onion', port: 22, user: 'tenant' } };
+  const access = { ssh: { host: 'host.example.com', port: 2222, user: 'tenant', extra: 'junk' }, onion: { host: 'x.onion', port: 22, user: 'tenant' } };
   const door = fakeDoor({ paidIntervals: 2, clock, access });
   const r = await cli(['status', LEASE, '--json'], {}, door, clock);
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual(JSON.parse(r.out).access, { ssh: { host: '203.0.113.7', port: 2222, user: 'tenant' } });
+  assert.deepEqual(JSON.parse(r.out).access, { ssh: { host: 'host.example.com', port: 2222, user: 'tenant' } });
 });
 
 const REF = `0x${'1a'.repeat(20)}`;
@@ -385,7 +385,7 @@ test('referral with no address exits 2 with usage', async () => {
 
 test('status on a home prints the onion way in and the https address the host published', async () => {
   const onion = `${'x'.repeat(56)}.anyone`;
-  const ssh = { host: '203.0.113.7', port: 22003, user: 'tenant' };
+  const ssh = { host: 'host.example.com', port: 22003, user: 'tenant' };
   const statusWith = async (access: unknown) => {
     const door = fakeDoor({ paidIntervals: 2, clock: { t: 1_000_000 } });
     const get = door.client.get;
@@ -398,18 +398,18 @@ test('status on a home prints the onion way in and the https address the host pu
     return r.out.split('\n');
   };
   const full = await statusWith({ ssh, onion: { host: onion, port: 22, user: 'tenant' }, http: { url: 'https://habc123.homes.example.com', port: 8080 } });
-  assert.ok(full.includes('ssh -p 22003 tenant@203.0.113.7'), full.join('\n'));
+  assert.ok(full.includes('ssh -p 22003 tenant@host.example.com'), full.join('\n'));
   assert.ok(full.some((l) => l.includes(`tenant@${onion}`) && l.includes('ProxyCommand')), full.join('\n'));
   assert.ok(full.includes('https://habc123.homes.example.com (port 8080 in the home)'), full.join('\n'));
 
   const plain = await statusWith({ ssh });
-  assert.equal(plain.at(-1), 'ssh -p 22003 tenant@203.0.113.7', 'an ssh-only home prints what it printed before');
+  assert.equal(plain.at(-1), 'ssh -p 22003 tenant@host.example.com', 'an ssh-only home prints what it printed before');
   for (const url of ['http://habc.example.com', 'https://u:p@habc.example.com', 'https://habc.example.com/x', 'https://-x.example.com', 'https://h.anyone', 'javascript:alert(1)', 42]) {
     const out = await statusWith({ ssh, http: { url, port: 8080 } });
-    assert.equal(out.at(-1), 'ssh -p 22003 tenant@203.0.113.7', `no https address printed: ${String(url)}`);
+    assert.equal(out.at(-1), 'ssh -p 22003 tenant@host.example.com', `no https address printed: ${String(url)}`);
   }
   const publicOnion = await statusWith({ ssh, onion: { host: '198.51.100.9', port: 22, user: 'tenant' } });
-  assert.equal(publicOnion.at(-1), 'ssh -p 22003 tenant@203.0.113.7', 'a public host in the onion slot is not printed');
+  assert.equal(publicOnion.at(-1), 'ssh -p 22003 tenant@host.example.com', 'a public host in the onion slot is not printed');
 });
 
 test('address prints the key file\'s address', async () => {
