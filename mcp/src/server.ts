@@ -48,7 +48,8 @@ import {
   type SpendBook,
 } from './core.js';
 
-export const VERSION = '0.7.0';
+/** The version in the package's own package.json, one folder above this file in src/ and in dist/, so a release cannot leave it behind. */
+export const VERSION: string = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 export interface Options {
   door: string;

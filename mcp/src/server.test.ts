@@ -111,6 +111,20 @@ test('the server lists its fourteen tools, and every paid one says PAID first', 
   }
 });
 
+test('the server names the version in package.json: to the MCP client and in its user-agent to the door', async () => {
+  const published = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+  const agents: (string | null)[] = [];
+  const d = door({ '/v1/offers': [OFFER] });
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    agents.push(new Request(input, init).headers.get('user-agent'));
+    return d.fetchFn(input, init);
+  }) as typeof fetch;
+  const { client, call } = await connect(options(), fetchFn);
+  assert.equal(client.getServerVersion()?.version, published);
+  assert.equal((await call('charter_offers')).isError, false);
+  assert.deepEqual(agents, [`charter-mcp/${published}`]);
+});
+
 test('a paid python run signs one exact payment for the price, to the door payee, and returns the output', async () => {
   const o = options();
   const d = door({ '/v1/offers': [OFFER], ...done('4\n') });
