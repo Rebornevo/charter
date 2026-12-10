@@ -3031,6 +3031,31 @@ test('receipt: a lease may declare 60 times an hour, then 429 until the hour tur
   }
 });
 
+test('receipt: a rate-limited declare spends no paid host read', async () => {
+  const h = { now: runningHome({ paidThrough: 50_000_000 }) };
+  const host = receiptHost(h);
+  const d = await start(host, { receiptSigner: RECEIPT_SIGNER, offers: async () => [HOME_OFFER] });
+  try {
+    await paidHome(d);
+    const hash = 'cd'.repeat(32);
+    // The clock moves past the 5 s status cache between declares, so each one
+    // spends a paid host read when the rate limit is checked after the status read.
+    for (let i = 0; i < 60; i++) {
+      assert.equal((await d.post(`/v1/leases/${LEASE}/receipt`, { sha256: hash })).status, 200, `declare ${i}`);
+      d.clock.t += 30_000;
+    }
+    const reads = d.ledger.get(LEASE)!.hostReads;
+    const statusCalls = host.calls.filter((c) => c === 'status').length;
+    const over = await d.post(`/v1/leases/${LEASE}/receipt`, { sha256: hash });
+    assert.equal(over.status, 429);
+    assert.deepEqual(await over.json(), { error: 'rate_limited' });
+    assert.equal(d.ledger.get(LEASE)!.hostReads, reads, 'a refused declare must not spend a paid host read');
+    assert.equal(host.calls.filter((c) => c === 'status').length, statusCalls, 'a refused declare must not call the host');
+  } finally {
+    d.close();
+  }
+});
+
 test('receipt: /v1/door names the receipt signer; without one the routes do not exist', async () => {
   await withRealDoor(async (d) => {
     assert.deepEqual(await (await d.get('/v1/door')).json(), { payTo: PAY_TO, network: 'eip155:8453', receiptSigner: RECEIPT_SIGNER.address });
