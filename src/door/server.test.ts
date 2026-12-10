@@ -2355,6 +2355,33 @@ test('GET /openapi.json documents GET /v1/door and GET /v1/recent as free routes
   }
 });
 
+test('GET /openapi.json requires a job for POST /v1/leases and lists its errors', async () => {
+  const d = await start(fakeHost());
+  try {
+    const doc = (await (await d.get('/openapi.json')).json()) as {
+      paths: Record<string, Record<string, {
+        security?: unknown[];
+        requestBody?: { content: { 'application/json': { schema: { required?: string[]; oneOf?: unknown } } } };
+        responses: Record<string, { content: { 'application/json': { schema: { properties?: Record<string, unknown> } } } }>;
+      }>>;
+    };
+    // A body with no job always 400s (src/door/server.ts:811-813, src/jobs.ts:77-93), so the doc must require exactly one of the three.
+    const post = doc.paths['/v1/leases']!.post!;
+    const body = post.requestBody!.content['application/json'].schema;
+    assert.ok(body.required!.includes('offerId'));
+    assert.deepEqual(body.oneOf, [{ required: ['python'] }, { required: ['urls'] }, { required: ['home'] }]);
+    for (const code of ['200', '400', '404', '409', '429', '502', '503']) assert.ok(post.responses[code], `POST /v1/leases documents ${code}`);
+    const props = post.responses['200']!.content['application/json'].schema.properties!;
+    for (const f of ['leaseId', 'state', 'closedReason', 'error', 'referral']) assert.ok(props[f], `leases 200 carries ${f}`);
+    // Reads can hit the free-read budget, capacity, or a silent host too (src/door/server.ts:1221-1225).
+    for (const p of ['/v1/leases/{leaseId}', '/v1/leases/{leaseId}/output/{part}']) {
+      for (const code of ['429', '502', '503']) assert.ok(doc.paths[p]!.get!.responses[code], `GET ${p} documents ${code}`);
+    }
+  } finally {
+    d.close();
+  }
+});
+
 test('GET /openapi.json names a reachable contact: the repo issues always, an email only when the door is given one', async () => {
   const plain = await start(fakeHost());
   try {
