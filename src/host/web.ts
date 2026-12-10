@@ -73,6 +73,9 @@ export function homeWebHandler(deps: HomeWebDeps): RequestListener {
     const up = request(
       { host: '127.0.0.1', port: home.port, method: req.method, path: req.url, headers: passed(req.headers), timeout: deps.timeoutMs ?? 60_000 },
       (answer) => {
+        // The timeout is for starting to answer: a stream already under way (SSE, a slow
+        // download) may idle far longer than that between chunks and must not be cut.
+        up.setTimeout(0);
         res.writeHead(answer.statusCode ?? 502, passed(answer.headers));
         answer.pipe(res);
         answer.on('error', () => res.destroy());
