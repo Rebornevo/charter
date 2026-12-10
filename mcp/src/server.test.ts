@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { privateKeyToAccount } from 'viem/accounts';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { BASE, BASE_USDC, CapError } from './core.js';
@@ -232,6 +234,45 @@ test('a key file that is not a key stops the server instead of being replaced', 
   writeFileSync(o.keyFile, 'not a key\n');
   assert.throws(() => loadKey(o.keyFile, true), /must hold one private key/);
   assert.equal(readFileSync(o.keyFile, 'utf8'), 'not a key\n');
+});
+
+test('an empty key file left by an interrupted first run says so, instead of the generic key error', () => {
+  const o = options();
+  writeFileSync(o.keyFile, '');
+  assert.throws(() => loadKey(o.keyFile, true), /holds no key: an interrupted first run left it empty/);
+  assert.equal(readFileSync(o.keyFile, 'utf8'), '');
+});
+
+test('servers starting at the same moment on a fresh install share the one key', async () => {
+  const o = options();
+  const dir = dirname(o.keyFile);
+  const child = () =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const p = spawn(
+        process.execPath,
+        ['--import', 'tsx', '-e', `import { loadKey } from './src/server.js'; console.log(loadKey(process.argv[1], true));`, o.keyFile],
+        { cwd: join(dirname(fileURLToPath(import.meta.url)), '..') },
+      );
+      let stdout = '';
+      let stderr = '';
+      p.stdout.on('data', (d) => void (stdout += d));
+      p.stderr.on('data', (d) => void (stderr += d));
+      p.on('error', reject);
+      p.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+  const runs = await Promise.all([child(), child(), child(), child(), child(), child()]);
+  const keys = runs.map((r) => {
+    assert.equal(r.code, 0, r.stderr);
+    return r.stdout.trim();
+  });
+  assert.ok(keys.every((k) => k === keys[0]), 'every server read the same key');
+  assert.match(keys[0]!, /^0x[0-9a-f]{64}$/);
+  assert.equal(statSync(o.keyFile).mode & 0o777, 0o600);
+  assert.deepEqual(
+    readdirSync(dir).filter((f) => f.endsWith('.tmp')),
+    [],
+    'no publish temp file is left behind',
+  );
 });
 
 test('with no key and key making off, the free tools work and the paid ones refuse without sending', async () => {
