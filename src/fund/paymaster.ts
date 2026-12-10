@@ -872,6 +872,18 @@ class Pass {
           this.d.save();
           return this.problem('open', `grant ${short(g.grantId)}: the host that holds the home is gone for now (home_host_gone); waiting to re-open`);
         }
+        if (r.status === 402 && errOf(r) !== 'settlement_failed') {
+          // The door's challenge asked more than the fund will sign — the host holding the home raised
+          // its price past the fund's tick cap, so its offer is filtered out of the fund's offers and
+          // another host was named, but the door pins the home to its holder and prices the rent
+          // there. Nothing opened and nothing was paid (a settlement that failed after the open
+          // answers settlement_failed and still ends the grant): wait, as for home_host_gone, for the
+          // price to come back under the cap or the holder to leave the offers.
+          g.reopened = wasReopened;
+          g.nextReadAt = this.t + BACKOFF_MS;
+          this.d.save();
+          return this.problem('open', `grant ${short(g.grantId)}: the re-open answered 402 ${errOf(r)}; waiting to re-open`);
+        }
         this.problem('open', `grant ${short(g.grantId)}: the re-open answered ${r.status} ${errOf(r)}; ending the grant`);
         return this.end(g, 'ended_early');
       }
