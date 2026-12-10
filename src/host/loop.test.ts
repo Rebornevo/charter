@@ -125,6 +125,32 @@ test('windowTick leaves a paid running lease alone and waits on exited once', as
   assert.equal(store.get('a')!.state, 'running');
 });
 
+test('a failed docker wait is retried on the next tick instead of abandoning exit detection', async () => {
+  const store = new LeaseStore();
+  store.put(lease({ id: 'a', paidThrough: T0 + 30_000, bootedAt: T0 }));
+  let calls = 0;
+  const { r } = fakeRunner({
+    exited: async () => {
+      calls++;
+      if (calls === 1) throw new RunnerError('boot_failed', 'wait: boom');
+      return 0;
+    },
+    output: async () => Buffer.alloc(0),
+  });
+  const deps = { store, runner: r, now: () => T0 + 1000 };
+  await windowTick(deps);
+  await tick();
+  await tick();
+  assert.equal(calls, 1);
+  assert.equal(store.get('a')!.state, 'running', 'the first wait failed, so the lease is still running');
+  await windowTick(deps);
+  await tick();
+  await tick();
+  assert.equal(calls, 2, 'the next tick retries the wait');
+  assert.equal(store.get('a')!.state, 'done');
+  assert.equal(store.get('a')!.outputParts, 0);
+});
+
 test('a job exiting 0 makes the lease done with its output part count', async () => {
   const store = new LeaseStore();
   store.put(lease({ id: 'a', paidThrough: T0 + 30_000, bootedAt: T0 }));

@@ -178,8 +178,14 @@ function watchExit(deps: LoopDeps, id: string): void {
     let code: number;
     try {
       code = await deps.runner.exited(id);
-    } catch {
-      // The container was removed (closed lease) or docker could not say. Nothing to record.
+    } catch (e) {
+      // A failed `docker wait` is not a finished container: the wait threw on a non-zero docker
+      // exit or unparseable output, not only when the container is gone. Drop the id from the
+      // watched set so the next tick starts a fresh wait instead of abandoning exit detection
+      // forever and leaving the lease `running` until it closes as `missed_tick`. A closed lease
+      // is never re-watched, so dropping it here is safe when the container really is gone.
+      deps.watched?.delete(id);
+      deps.log?.(`exit watch ${id} failed: ${String(e)}; retrying next tick`);
       return;
     }
     const parts = code === 0 ? await partsFor(deps, id) : 0;
