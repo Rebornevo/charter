@@ -442,6 +442,26 @@ export async function output(d: Pick<Deps, 'get'>, leaseId: string, parts: numbe
   return out;
 }
 
+/** How long one status read is given to answer before the wait gives up on it, in steps: the clock here is the injected one, so a single sleep to the deadline would let a fast read lose the race in tests, where a sleep resolves at once. The last step is shortened to land exactly on the deadline instead of up to one step past it. */
+const READ_POLL_MS = 50;
+
+/**
+ * A status read that gives up at `deadline` instead of running past it. A read that answers late
+ * is ignored; its rejection is swallowed so it never surfaces as an unhandled rejection.
+ */
+async function leaseBefore(d: Deps, leaseId: string, deadline: number): Promise<LeaseView | undefined> {
+  const read = lease(d, leaseId);
+  read.catch(() => {});
+  for (;;) {
+    const settled = await Promise.race([read.then(
+      () => true,
+      () => true,
+    ), d.sleep(Math.min(READ_POLL_MS, Math.max(0, deadline - d.now()))).then(() => false)]);
+    if (settled) return (await read).view;
+    if (d.now() >= deadline) return undefined;
+  }
+}
+
 export interface JobResult {
   lease: LeaseView;
   rented: Rented;
@@ -450,16 +470,19 @@ export interface JobResult {
   next?: string;
 }
 
-/** Rents a python or fetch job, waits for it to finish (it has one paid hour), and hands back the output. */
+/** Rents a python or fetch job, waits for it to finish (it has one paid hour), and hands back the output. A status read that has not answered by the end of the wait is abandoned: the leaseId comes back so the client can collect the output with charter_lease, instead of the tool running past the client's timeout with nothing to show for it. */
 export async function runJob(d: Deps, job: Job, waitSeconds: number, referral?: string | null): Promise<JobResult> {
   const rented = await rent(d, job, referral);
   const until = d.now() + waitSeconds * 1000;
   let seen: LeaseView | undefined;
   let lastError = '';
   while (d.now() < until) {
-    await d.sleep(POLL_MS);
+    await d.sleep(Math.min(POLL_MS, until - d.now()));
+    if (d.now() >= until) break;
     try {
-      seen = (await lease(d, rented.leaseId)).view;
+      const view = await leaseBefore(d, rented.leaseId, until);
+      if (!view) break;
+      seen = view;
       if (seen.state === 'done' || seen.state === 'closed') break;
     } catch (e) {
       // One failed look does not end the wait: the lease is paid and the job is running.
