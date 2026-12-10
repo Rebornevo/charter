@@ -2073,6 +2073,11 @@ test('readBudget: 40 free reads, 8 more per tick, and one per paid minute', () =
   assert.equal(readBudget(1, 3600), 108);
 });
 
+test('readBudget: a poisoned pre-bound interval is capped at one day', () => {
+  assert.equal(readBudget(1, 1_000_000_000), 1488, 'one day of paid minutes, not ~16.7m reads');
+  assert.equal(readBudget(1, 86_400), 1488);
+});
+
 // ---------------------------------------------------------------------------
 // POST /v1/rent: open a lease and pay its first tick in one x402 call
 

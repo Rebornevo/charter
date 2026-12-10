@@ -20,6 +20,7 @@ import { buildReceipt, declaredBody, leaseRefOf, signReceipt, type ReceiptSigner
 import { safeFetch } from './safe-fetch.js';
 import { logRequests, type RequestSink } from './reqlog.js';
 import { MAX_TIMEOUT_SECONDS, MIN_WINDOW_SECONDS, SETTLE_MARGIN_SECONDS, isPayerFault, microToUsdc, paymentIdOf, settleReasonOf, settleTxOf, type Gate, type PaymentId, type Schemes, type TestHooks, type X402Config } from '../x402/seller.js';
+import { MAX_INTERVAL_SECONDS } from '../offer.js';
 import { realGate, stubGate } from './x402.js';
 import { openApiDoc } from './openapi.js';
 import { parseReferral, shareOf, type ReferralStore } from './referrals.js';
@@ -111,9 +112,9 @@ const READS_BASE = 40;
 const READS_PER_TICK = 8;
 export const READS_PER_PAID_MINUTE = 1;
 
-/** The free host reads a lease has earned: a short interval gets them by the tick, a long one gets a read a minute to watch the job finish. */
+/** The free host reads a lease has earned: a short interval gets them by the tick, a long one gets a read a minute to watch the job finish. The interval is capped at MAX_INTERVAL_SECONDS, as in idleMsFor: a lease snapshot written before the bound existed cannot stretch the budget. */
 export function readBudget(ticks: number, intervalSeconds: number): number {
-  return READS_BASE + READS_PER_TICK * ticks + Math.floor((ticks * intervalSeconds) / 60) * READS_PER_PAID_MINUTE;
+  return READS_BASE + READS_PER_TICK * ticks + Math.floor((ticks * Math.min(intervalSeconds, MAX_INTERVAL_SECONDS)) / 60) * READS_PER_PAID_MINUTE;
 }
 const GETS_PER_MINUTE = 120;
 const TICKS_PER_MINUTE = 30;

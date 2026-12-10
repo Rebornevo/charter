@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFil
 import { isIP } from 'node:net';
 import { dirname } from 'node:path';
 import type { Offer } from '../types.js';
+import { MAX_INTERVAL_SECONDS } from '../offer.js';
 import type { CapitalBook } from './capital.js';
 import type { ChannelChain, DoorChannel } from './channel-chain.js';
 import type { DepositFor } from './host-http.js';
@@ -467,10 +468,12 @@ export const TICKING_GRACE_MS = 10_000;
 /**
  * Whether a lease still ticks on this host: not stopped, with a host tick within two of its intervals and
  * TICKING_GRACE_MS. Two, because a renter may pay an interval ahead; the grace, because a tick may be late.
+ * The interval is capped at MAX_INTERVAL_SECONDS, as in idleMsFor: a lease snapshot written before the
+ * bound existed cannot stretch the window past two days.
  */
 export function leasesTicking(leases: DoorLease[], hostId: string, now: number): boolean {
   return leases.some(
-    (l) => l.offer.hostId === hostId && !l.stopped && l.lastTickAt !== undefined && now - l.lastTickAt < 2 * l.offer.intervalSeconds * 1000 + TICKING_GRACE_MS,
+    (l) => l.offer.hostId === hostId && !l.stopped && l.lastTickAt !== undefined && now - l.lastTickAt < 2 * Math.min(l.offer.intervalSeconds, MAX_INTERVAL_SECONDS) * 1000 + TICKING_GRACE_MS,
   );
 }
 
