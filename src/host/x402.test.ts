@@ -44,19 +44,23 @@ interface Required {
   accepts: Accepts[];
 }
 
-/** A facilitator listing batch-settlement on Base that verifies every voucher against a funded channel. */
-async function facilitator(balance = '100000') {
+/**
+ * A facilitator listing batch-settlement on Base that verifies every voucher against a funded channel. With
+ * `settleAfter`, its answer to /settle waits for that promise.
+ */
+async function facilitator(balance = '100000', settleAfter?: Promise<void>) {
   const calls: string[] = [];
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
+    req.on('end', async () => {
       const path = req.url ?? '';
       res.writeHead(200, { 'content-type': 'application/json' });
       if (req.method === 'GET' && path.startsWith('/supported')) {
         return void res.end(JSON.stringify({ kinds: [{ x402Version: 2, scheme: 'batch-settlement', network: NETWORK }], extensions: [], signers: {} }));
       }
       calls.push(path);
+      if (settleAfter && path.startsWith('/settle')) await settleAfter;
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as { paymentPayload: { payload: { channelConfig: { payer: string }; voucher: { channelId: string } } } };
       const { channelConfig, voucher } = body.paymentPayload.payload;
       res.end(JSON.stringify({
@@ -249,6 +253,61 @@ test('what undoTick relies on: when a deposit tick\'s settlement fails after the
     const f = finished.find((x) => x.marker !== undefined)!;
     assert.ok(f.status >= 400, `finish sees the refusal, got ${f.status}`);
     assert.equal(f.marker, 'the lease before');
+  } finally {
+    server.close();
+    fac.close();
+  }
+});
+
+test('what undoTick relies on when the door has stopped waiting: the gate resolves with the refusal, though the response never finishes', async () => {
+  let asked!: () => void;
+  const settling = new Promise<void>((r) => (asked = r));
+  let gone!: () => void;
+  const dropped = new Promise<void>((r) => (gone = r));
+  const fac = await facilitator('100000', dropped);
+  const cfg: X402Config = { payTo: PAY_TO, network: NETWORK, facilitatorUrl: fac.url, claimKey: CLAIM_KEY, channelDir: join(mkdtempSync(join(tmpdir(), 'host-x402-')), 'channels') };
+  const gate = hostTickGate(cfg, () => PRICE, buildSchemes(cfg), () => door.address);
+  let finished = false;
+  let resolved: number | undefined;
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/v1/leases/:id/ticks',
+    async (req, res, next) => {
+      // The unpaid challenge that comes first finishes; only the paid request, which the handler answered, counts.
+      res.once('finish', () => void (finished ||= res.locals.handled === true));
+      await gate(req, res, next);
+      if (res.locals.handled === true) resolved = res.statusCode;
+    },
+    (_req, res) => {
+      res.locals.handled = true;
+      res.json({ paidIntervals: 1 });
+      asked();
+    },
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/leases/${LEASE}/ticks`;
+  try {
+    const payer = doorPayer({
+      key: ('0x' + 'cd'.repeat(32)) as `0x${string}`, channelDir: mkdtempSync(join(tmpdir(), 'door-deposit-')),
+      depositFor: () => 500_000n, atRisk: () => 0n,
+    });
+    const ac = new AbortController();
+    const sent = payer.paidFetch({ hostId: 'ab'.repeat(32), payTo: PAY_TO } as Offer, PRICE)(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"index":0}', signal: ac.signal }).then(
+      () => assert.fail('the door had stopped waiting'),
+      (e: unknown) => assert.equal((e as Error).name, 'AbortError'),
+    );
+    await settling;
+    // The door's send timed out while the facilitator was settling: it drops the request.
+    ac.abort();
+    await sent;
+    await new Promise((r) => setTimeout(r, 20));
+    gone();
+    for (let i = 0; i < 100 && resolved === undefined; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(fac.calls.includes('/settle'), `the facilitator was asked to settle: ${fac.calls.join(' ')}`);
+    assert.ok(resolved !== undefined && resolved >= 400, `the gate resolves with the refusal, got ${resolved}`);
+    assert.equal(finished, false, "the refusal went to a closed socket: 'finish' never comes");
   } finally {
     server.close();
     fac.close();
