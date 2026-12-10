@@ -27,6 +27,7 @@ test('fetchHostOffer reads GET {url}/v1/offer and takes only an offer that names
     offerToJson(offerOf(URL_A, { openPrice: 1n })),
     offerToJson(offerOf(URL_A, { statusPrice: 1n })),
     offerToJson(offerOf(URL_A, { intervalSeconds: 60 })),
+    offerToJson(offerOf(URL_A, { firstTickGraceSeconds: 91 })),
     'not json',
   ]) assert.equal(await fetchHostOffer(URL_A, answer(bad)), 'bad_offer', bad);
   assert.equal(await fetchHostOffer(URL_A, answer(offerToJson(offerOf(URL_A)), 500)), 'bad_offer');
@@ -42,6 +43,23 @@ test('checkHostOffer refuses an offer whose tick is not one hour', async () => {
     );
   }
   assert.deepEqual(await checkHostOffer(URL_A, answer(offerToJson(offerOf(URL_A)))), offerOf(URL_A));
+});
+
+test('checkHostOffer refuses an offer whose firstTickGraceSeconds exceeds 90 s', async () => {
+  for (const firstTickGraceSeconds of [91, 3600]) {
+    assert.deepEqual(
+      await checkHostOffer(URL_A, answer(offerToJson(offerOf(URL_A, { firstTickGraceSeconds })))),
+      { refused: 'first_tick_grace' },
+      `firstTickGraceSeconds ${firstTickGraceSeconds}`,
+    );
+  }
+  for (const firstTickGraceSeconds of [1, 90]) {
+    assert.deepEqual(
+      await checkHostOffer(URL_A, answer(offerToJson(offerOf(URL_A, { firstTickGraceSeconds })))),
+      offerOf(URL_A, { firstTickGraceSeconds }),
+      `firstTickGraceSeconds ${firstTickGraceSeconds}`,
+    );
+  }
 });
 
 test('listedOffers: listed hosts only, refetched at most every 60 s; a failing host keeps its offer 10 minutes, then is hidden until it answers', async () => {
