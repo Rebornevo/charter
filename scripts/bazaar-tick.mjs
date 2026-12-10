@@ -14,6 +14,8 @@
 // lease from 2026-10-20, whose tick index is past so the probe is refused before any payment
 // when the index is wrong, and challenged with a 402 when it is right).
 import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { privateKeyToAccount } from 'viem/accounts';
 import { ExactEvmScheme } from '@x402/evm/exact/client';
 import { decodePaymentResponseHeader, wrapFetchWithPaymentFromConfig } from '@x402/fetch';
@@ -48,15 +50,29 @@ async function pickOffer() {
   return offer;
 }
 
-/** Whether the catalog lists a route of this door. */
-async function listed(payTo) {
-  const q = payTo ? `?payTo=${encodeURIComponent(payTo)}&limit=100` : '?limit=100';
-  const res = await fetch(`${CATALOG}${q}`);
-  if (!res.ok) return `catalog answered ${res.status}`;
-  const { items = [], pagination } = await json(res);
-  const mine = items.filter((i) => typeof i.resource === 'string' && i.resource.startsWith(DOOR));
-  return mine.length ? `LISTED: ${mine.map((i) => i.resource).join(', ')}` : `not listed: the catalog has ${pagination?.total ?? items.length} entries for payee ${payTo}, none from this door`;
+/** Whether the catalog lists a route of this door, paging through all results. */
+export async function listed(payTo, { catalog = CATALOG, door = DOOR, fetchFn = fetch, limit = 100 } = {}) {
+  const base = payTo ? `?payTo=${encodeURIComponent(payTo)}&limit=${limit}` : `?limit=${limit}`;
+  let offset = 0;
+  let total;
+  const mine = [];
+  for (;;) {
+    const res = await fetchFn(`${catalog}${base}&offset=${offset}`);
+    if (!res.ok) return `catalog answered ${res.status}`;
+    const { items = [], pagination } = await json(res);
+    if (typeof pagination?.total === 'number') total = pagination.total;
+    for (const i of items) {
+      if (typeof i?.resource === 'string' && i.resource.startsWith(door)) mine.push(i.resource);
+    }
+    if (mine.length > 0) return `LISTED: ${mine.join(', ')}`;
+    offset += items.length;
+    if (items.length === 0 || items.length < limit || (total !== undefined && offset >= total)) {
+      return `not listed: the catalog has ${total ?? offset} entries for payee ${payTo}, none from this door`;
+    }
+  }
 }
+
+async function main() {
 
 const door = await json(await fetch(`${DOOR}/v1/door`));
 log(`door pays to ${door.payTo} on ${door.network}`);
@@ -175,3 +191,11 @@ if (lease?.outputParts) {
 }
 log(await listed(door.payTo));
 log('done; a catalog that lists from settled payments may take a while to show the entry: rerun with --dry-run to check');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
