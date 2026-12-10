@@ -73,6 +73,66 @@ test('a script past the wall cap is killed with its children and reported as tim
   assert.equal(r.result.stdout, 'started\n');
 });
 
+test('a script whose setsid helper outlives it still reports what the script printed', opts, () => {
+  const script = 'import subprocess, sys\nsubprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)\nprint("hello-from-script", flush=True)';
+  const t = Date.now();
+  const r = run(script);
+  assert.ok(Date.now() - t < 20_000, 'the wrapper must return promptly');
+  assert.equal(r.code, 0);
+  assert.equal(r.result.exitCode, 0);
+  assert.equal(r.result.stdout, 'hello-from-script\n');
+});
+
+test('a script dribbling output one byte at a time still reports it all', opts, () => {
+  const script = 'import sys, time\nfor _ in range(200):\n    sys.stdout.write("x")\n    sys.stdout.flush()\n    time.sleep(0)';
+  const r = run(script);
+  assert.equal(r.code, 0);
+  assert.equal(r.result.exitCode, 0);
+  assert.equal(r.result.stdout, 'x'.repeat(200));
+});
+
+test('drain throttles sink publishes: one byte at a time to the cap stays linear', opts, () => {
+  // Publishing bytes(kept) after every chunk copies the whole kept buffer per
+  // chunk — quadratic in the cap for a dribbling script. drain must publish
+  // only at EOF (main() snapshots the live buffer after the join timeout when
+  // the pipe never closes). Count publishes with a dict subclass: 256 KiB one
+  // byte at a time must publish a handful of times, not once per byte, while
+  // still keeping everything.
+  const dir = dirname(fileURLToPath(import.meta.url));
+  const probe = `
+import sys
+sys.path.insert(0, ${JSON.stringify(dir)})
+import run
+
+class Dribble:
+    def __init__(self, data):
+        self.data = data; self.pos = 0
+    def read1(self, n):
+        if self.pos >= len(self.data): return b''
+        b = self.data[self.pos:self.pos + 1]
+        self.pos += 1
+        return b
+
+class Counting(dict):
+    def __init__(self):
+        super().__init__(); self.publishes = 0
+    def __setitem__(self, k, v):
+        if k == 'bytes': self.publishes += 1
+        super().__setitem__(k, v)
+
+data = b'x' * (256 * 1024)
+sink = Counting()
+run.drain(Dribble(data), run.MAX_STDOUT_BYTES, sink)
+assert sink['bytes'] == data, 'drain must keep everything it read'
+assert sink['truncated'] is False
+assert sink.publishes <= 64, f'publish throttled: {sink.publishes} publishes for 256 KiB dribbled'
+print('publishes', sink.publishes)
+`;
+  const r = spawnSync(python, ['-c', probe], { encoding: 'utf8', timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /publishes \d+/);
+});
+
 test('an empty or oversize script is a bad input: error.txt and exit 2, no result', opts, () => {
   const empty = run('   ');
   assert.equal(empty.code, 2);

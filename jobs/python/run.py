@@ -33,11 +33,29 @@ def fail(message):
 
 
 def drain(stream, cap, sink):
-    """Keep the first `cap` bytes, read and drop the rest so the script never blocks on a full pipe."""
+    """Keep the first `cap` bytes, read and drop the rest so the script never blocks on a full pipe.
+
+    The sink is published exactly once, at EOF — never per chunk: publishing
+    bytes(kept) after every chunk copies the whole kept buffer per chunk,
+    quadratic in the cap for a script dribbling one byte at a time (about
+    34 GiB copied to fill the 256 KiB cap), and the reader could fall behind
+    the pipe it is meant to keep drained. The live buffer is shared as
+    sink['kept'] so main() can snapshot it after the join timeout when the
+    pipe never reaches EOF (a setsid descendant holding it open past the
+    script's exit): everything read so far is still reported, instead of
+    empty output. The snapshot is a single bytes() copy; both the copy and
+    the appends are GIL-atomic C calls, so it always sees a consistent view.
+    """
     kept = bytearray()
     truncated = False
+    sink['kept'] = kept
+    sink['bytes'] = b''
+    sink['truncated'] = False
     while True:
-        chunk = stream.read(READ_CHUNK)
+        # read1, not read: read(READ_CHUNK) waits for a full buffer or EOF, so a
+        # pipe held open by a setsid descendant would never deliver a short final
+        # chunk. read1 returns whatever the pipe has now.
+        chunk = stream.read1(READ_CHUNK)
         if not chunk:
             break
         room = cap - len(kept)
@@ -45,6 +63,8 @@ def drain(stream, cap, sink):
             kept += chunk[:room]
         if len(chunk) > room:
             truncated = True
+        sink['truncated'] = truncated
+    # Final publish at EOF, so the whole output is reported.
     sink['bytes'] = bytes(kept)
     sink['truncated'] = truncated
 
@@ -120,6 +140,14 @@ def main():
     proc.wait()
     for t in readers:
         t.join(timeout=5)
+    # A reader whose pipe never reaches EOF (a setsid descendant holding it
+    # open) is still blocked in read1 here; snapshot what it kept so far
+    # instead of reporting empty output. When the pipe did close, this just
+    # re-copies what drain already published at EOF.
+    for sink in (out, err):
+        kept = sink.get('kept')
+        if kept is not None:
+            sink['bytes'] = bytes(kept)
 
     code = proc.returncode
     result = {
