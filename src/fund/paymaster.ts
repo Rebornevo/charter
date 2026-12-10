@@ -778,7 +778,12 @@ class Pass {
       return this.end(g, 'ended_early');
     }
     const offers = await this.offers();
-    if (!offers) return;
+    if (!offers) {
+      // The offers could not be read at all (throw or non-200): back off like every other failing
+      // branch here, or the closed lease is re-read every cycle while the offers are down.
+      g.nextReadAt = this.t + BACKOFF_MS;
+      return this.problem('open', `grant ${short(g.grantId)}: its lease closed and the offers could not be read; trying again in 5 minutes`);
+    }
     const pinned = g.opening;
     let offer: Offer | undefined;
     let full = false;

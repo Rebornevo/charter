@@ -966,6 +966,31 @@ test('a re-open refused for any other reason ends the grant', async () => {
   assert.equal(r.door.g(id).state, 'ended_early');
 });
 
+test('a re-open waits when the offers cannot be read, instead of re-reading the closed lease every cycle', async () => {
+  const r = rig();
+  const { id, leaseId } = await opened(r);
+  r.door.close(leaseId);
+  const leaseReads = () => r.door.gets.filter((g) => g === `/v1/leases/${leaseId}`).length;
+  r.door.onGet = (path) => (path === '/v1/offers' ? { status: 502, body: { error: 'offers_unavailable' } } : undefined);
+  r.clock.t += 2 * HOUR;
+  const before = leaseReads();
+  await r.run();
+  assert.equal(leaseReads() - before, 1);
+  assert.equal(r.state.grants[id]!.nextReadAt, r.clock.t + 5 * 60_000, 'a failed offers read backs off for five minutes');
+  assert.equal(r.state.grants[id]!.reopened, false);
+  for (let m = 1; m <= 10; m++) {
+    r.clock.t += 60_000;
+    await r.run();
+  }
+  assert.ok(leaseReads() - before <= 3, `read the closed lease ${leaseReads() - before} times in ten cycles`);
+  // The offers are readable again: the re-open goes through once the backoff expires.
+  r.door.onGet = undefined;
+  r.clock.t += 5 * 60_000;
+  await r.run();
+  assert.equal(r.state.grants[id]!.reopened, true);
+  assert.equal(r.state.grants[id]!.fundTicks, 2);
+});
+
 test('a re-open waits for a free slot rather than ending', async () => {
   const r = rig();
   const { id, leaseId } = await opened(r);
