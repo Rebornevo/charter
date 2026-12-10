@@ -92,8 +92,9 @@ function optedInHandles(optins: Optins): Set<string> {
 }
 
 /**
- * A synthetic renter_returned event for the author's newest lease, so the fact sheet names them and carries that
- * lease's newest tick tx. Only for a handle on an `optins.renters` entry; never for a probe or first-party wallet.
+ * A synthetic event for the author's newest lease with a paid tick, so the fact sheet names them and carries that
+ * lease's newest tick tx: renter_opened at one paid tick, renter_returned from the second on (as in events.ts).
+ * Only for a handle on an `optins.renters` entry; never for a probe or first-party wallet.
  */
 function receiptEvent(m: Mention, src: Sources, optins: Optins, excluded: ReadonlySet<string>, now: number): SocialEvent | undefined {
   const handle = bare(m.authorHandle);
@@ -104,10 +105,11 @@ function receiptEvent(m: Mention, src: Sources, optins: Optins, excluded: Readon
   );
   if (!wallets.size) return undefined;
   const lease = src.leases
-    .filter((l) => l.payer && wallets.has(l.payer.toLowerCase()))
+    .filter((l) => l.payer && wallets.has(l.payer.toLowerCase()) && Number(l.ticksPaidByRenter) >= 1)
     .sort((a, b) => b.createdAt - a.createdAt)[0];
   if (!lease?.payer) return undefined;
-  return { id: `reply:${m.id}`, kind: 'renter_returned', at: now, leaseId: lease.leaseId, payer: lease.payer, hoursPaid: hoursPaid(lease) };
+  const kind = Number(lease.ticksPaidByRenter) >= 2 ? 'renter_returned' : 'renter_opened';
+  return { id: `reply:${m.id}`, kind, at: now, leaseId: lease.leaseId, payer: lease.payer, hoursPaid: hoursPaid(lease) };
 }
 
 const BRIEF = {
