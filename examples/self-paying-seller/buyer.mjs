@@ -36,8 +36,13 @@ export async function buy(url, { account, fetchImpl = globalThis.fetch } = {}) {
 
 export async function accountFromArgs(args, env = process.env) {
   const inline = args.find((a) => a.startsWith("--key="))?.slice(6);
-  const fileArg = args.find((a) => a.startsWith("--key-file="))?.slice(11);
-  const file = fileArg ?? env.BUYER_X402_KEY_FILE;
+  const eqFile = args.find((a) => a.startsWith("--key-file="))?.slice(11);
+  // The docs write the space form (--key-file <file>); take the next
+  // argument as the path, unless it is another flag or there is none.
+  const spaceAt = args.indexOf("--key-file");
+  const spaceNext = spaceAt >= 0 ? args[spaceAt + 1] : undefined;
+  const spaceFile = spaceNext !== undefined && !spaceNext.startsWith("--") ? spaceNext : undefined;
+  const file = eqFile ?? spaceFile ?? env.BUYER_X402_KEY_FILE;
   const key = inline ?? (file ? (await readFile(file, "utf8")).trim() : undefined);
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) {
     throw new Error("needs a wallet: --key=0x<64 hex>, --key-file <file> or BUYER_X402_KEY_FILE=<file>");
