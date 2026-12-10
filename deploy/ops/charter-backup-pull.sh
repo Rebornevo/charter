@@ -16,6 +16,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 BACKUP_DIR="${CHARTER_BACKUP_DIR:-$HOME/charter-backups}"
 BACKUP_KEY="${CHARTER_BACKUP_KEY:-$HOME/.ssh/charter-backup}"
 BOX="${CHARTER_BOX:-root@167.233.221.236}"
+# The command that streams the tarball off the box; override for tests, which
+# point it at a stub that cats a synthetic tarball.
+SSH="${CHARTER_BACKUP_SSH:-ssh}"
 KEEP_DAYS="${CHARTER_BACKUP_KEEP_DAYS:-30}"
 LOG="$BACKUP_DIR/pull.log"
 mkdir -p "$BACKUP_DIR"
@@ -25,7 +28,7 @@ log() { echo "$(ts) $*" | tee -a "$LOG"; }
 case "${1:-}" in
   --list) ls -la "$BACKUP_DIR"/door-data-*.tgz 2>/dev/null || echo "no backups in $BACKUP_DIR"; exit 0 ;;
   --restore)
-    tgz="${2:?tarball}"; inner="${3:?path inside data/, e.g. channels.json}"; dest="${4:-$BACKUP_DIR/restore}"
+    tgz="${2:?tarball}"; inner="${3:?path inside data/, e.g. door-ledger.json}"; dest="${4:-$BACKUP_DIR/restore}"
     mkdir -p "$dest"
     case "$inner" in charter-fund/*) member="$inner" ;; *) member="data/$inner" ;; esac
     tar -xzf "$tgz" -C "$dest" "$member" && echo "restored $dest/$member" && ls -la "$dest/$member"; exit $? ;;
@@ -34,12 +37,12 @@ esac
 stamp="$(date -u +%Y%m%d-%H%M%S)"
 out="$BACKUP_DIR/door-data-$stamp.tgz"
 tmp="$out.part"
-if ! ssh -i "$BACKUP_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$BOX" stream > "$tmp" 2>"$tmp.err"; then
+if ! "$SSH" -i "$BACKUP_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$BOX" stream > "$tmp" 2>"$tmp.err"; then
   log "FAIL ssh/tar: $(tr '\n' ' ' < "$tmp.err" | cut -c1-200)"; rm -f "$tmp" "$tmp.err"; exit 1
 fi
 rm -f "$tmp.err"
-if ! tar -tzf "$tmp" > "$tmp.list" 2>/dev/null || ! grep -q '^data/channels.json$' "$tmp.list"; then
-  log "FAIL: tarball unreadable or missing data/channels.json"; rm -f "$tmp" "$tmp.list"; exit 1
+if ! tar -tzf "$tmp" > "$tmp.list" 2>/dev/null || ! grep -q '^data/door-ledger.json$' "$tmp.list"; then
+  log "FAIL: tarball unreadable or missing data/door-ledger.json"; rm -f "$tmp" "$tmp.list"; exit 1
 fi
 fund="no fund state"
 grep -q '^charter-fund/data/state.json$' "$tmp.list" && fund="fund state.json included"
