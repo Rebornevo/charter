@@ -1147,8 +1147,6 @@ export function doorApp(deps: DoorDeps): express.Express {
       if (typeof body === 'object' && body !== null) rentPicks.set(body, offer);
       return void (await gate(req, res, () => void res.status(402).json({ error: 'payment_required' })));
     }
-    // Door-wide: an open costs the door and no renter pays for it unless the tick settles.
-    if (!allowDoorOpen('door')) return void res.status(503).json({ error: 'capacity' });
     const admitted = admitPayment(req, res);
     if (admitted === undefined) return;
     const payer = res.locals.payer as string | undefined;
@@ -1175,6 +1173,12 @@ export function doorApp(deps: DoorDeps): express.Express {
     if (withdrawn) {
       release();
       return void res.status(409).json({ error: 'channel_withdrawing' });
+    }
+    // Door-wide: an open costs the door and no renter pays for it unless the tick settles.
+    // Checked only after local payment/payer rejections so refused requests cannot burn global capacity.
+    if (!allowDoorOpen('door')) {
+      release();
+      return void res.status(503).json({ error: 'capacity' });
     }
     rentPicks.set(body as object, offer);
     res.locals.offer = offer;

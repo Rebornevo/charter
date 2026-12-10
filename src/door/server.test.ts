@@ -1790,6 +1790,40 @@ test('F-I1: at most 30 opens an hour across all IPs; the 31st answers 503 capaci
   }
 });
 
+test('F-I1: rejected rent payments do not spend the door-wide open quota, and 503 capacity releases claimed payment and payer lock', async () => {
+  let n = 0;
+  const host = fakeHost({ open: async () => ({ leaseId: (++n).toString(16).padStart(32, '0'), state: 'awaiting_first_tick' }) });
+  const d = await start(host, { trustProxy: true });
+  try {
+    // 30 locally rejected rent payments across 3 IPs must not consume any door-wide open slot.
+    for (let i = 0; i < 30; i++) {
+      const r = await d.post('/v1/rent', { urls: URLS }, { 'x-forwarded-for': `10.0.${i % 3}.1`, 'payment-signature': '' });
+      assert.equal(r.status, 400, `rejected rent ${i}`);
+      assert.deepEqual(await r.json(), { error: 'bad_payment' });
+    }
+    assert.equal(n, 0);
+    // All 30 door-wide open slots are still available to legitimate opens.
+    for (let i = 0; i < 30; i++) {
+      const r = await d.post('/v1/leases', { offerId: OFFER_ID, urls: URLS }, { 'x-forwarded-for': `10.1.${i % 5}.1` });
+      assert.equal(r.status, 200, `legitimate open ${i}`);
+    }
+    assert.equal(n, 30);
+    // The 31st rent hits 503 capacity after admitPayment, and must release both claimed paymentKey and renting lock.
+    const auth = { from: pad('0xaa', 40), to: pad('2', 40), value: '5000', validAfter: '0', validBefore: '9999999999', nonce: pad('0x99', 64) };
+    const sig = b64({ x402Version: 2, payload: { authorization: auth } });
+    const over = await d.post('/v1/rent', { urls: URLS }, { 'x-forwarded-for': '10.9.9.9', 'payment-signature': sig });
+    assert.equal(over.status, 503);
+    assert.deepEqual(await over.json(), { error: 'capacity' });
+    // Once the window slides, retrying the exact same authorization succeeds (neither 409 busy nor 409 payment_reused).
+    d.clock.t += 3_600_001;
+    const retry = await d.post('/v1/rent', { urls: URLS }, { 'x-forwarded-for': '10.9.9.9', 'payment-signature': sig });
+    assert.equal(retry.status, 200);
+    assert.equal(n, 31);
+  } finally {
+    d.close();
+  }
+});
+
 test('F-I1: door spend no renter paid for (opens, reads) is counted per UTC day and kept across a restart; a host_refused loss is the host\'s', async () => {
   const host = fakeHost({}, new HostError(500, 'internal'), { open: 1000n, status: 100n });
   const d = await start(host);
