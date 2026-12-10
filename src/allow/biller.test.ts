@@ -514,6 +514,38 @@ test('a pull lost across a period reset is not guessed at', async () => {
   assert.equal(r.state.entries[id]?.pullInFlight, undefined);
 });
 
+test('a pull lost across the permission end holds the end until Drew resolves it', async () => {
+  // Real-contract values: in the final period the live status reports periodEndsAt (end + 1) * 1000
+  // (the contract truncates the last period's end to the permission end, and the SDK adds a second),
+  // while chain.ts status() after the end reports periodEndsAt end * 1000 and periodSpentMicro 0,
+  // landed or not. Here the end was a minute ago and the lost pull had landed before it.
+  const r = rig();
+  const { id } = r.door.home();
+  r.state.entries[id] = { allowanceId: id, creditMicro: '7000', pullInFlight: { micro: '168000', at: T0 - 6 * 60_000, periodEndsAt: T0 - 59_000 }, periodSpentSeen: '0' };
+  r.chain.expired = true;
+  r.chain.spent = 0n;
+  r.chain.periodEndsAt = T0 - 60_000;
+  await r.run();
+  // Not guessed at and not ended short: nothing refunded, the record kept, Drew told how to resolve it.
+  assert.deepEqual(r.chain.sends(), []);
+  assert.equal(r.door.stateOf(id), 'active');
+  assert.equal(r.state.entries[id]?.pullInFlight?.micro, '168000');
+  assert.equal(r.credit(id), '7000');
+  assert.ok(r.problems.some((p) => /expired/.test(p.msg) && /168000/.test(p.msg)));
+  await r.run();
+  assert.deepEqual(r.chain.sends(), []);
+  assert.equal(r.door.stateOf(id), 'active');
+  // Drew checks the chain, finds the pull landed, adds it to the credit and drops the record:
+  // the end then finishes and refunds the whole amount.
+  r.state.entries[id]!.creditMicro = '175000';
+  delete r.state.entries[id]!.pullInFlight;
+  delete r.state.entries[id]!.periodSpentSeen;
+  await r.run();
+  assert.deepEqual(r.chain.sends(), [`refund:${ACCOUNT}:175000`]);
+  assert.equal(r.door.stateOf(id), 'ended');
+  assert.equal(r.door.a(id).endReason, 'cancelled');
+});
+
 test('a pull that certainly sent nothing is dropped at once', async () => {
   const r = rig();
   const { id } = r.door.home();

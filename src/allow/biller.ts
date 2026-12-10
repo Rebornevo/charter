@@ -207,6 +207,12 @@ class One {
     }
     this.settlePull(st);
     if (this.e.pullInFlight) {
+      if (st.isExpired) {
+        return this.problem(
+          'pull',
+          `allowance ${this.id}: a pull of ${this.e.pullInFlight.micro} micro-USDC sent at ${new Date(this.e.pullInFlight.at).toISOString()} got no answer and the permission has expired since; after its end the chain's period spend cannot show whether it landed, so the allowance is held, not ended and nothing refunded, until Drew resolves it. Drew: look for that spend from ${this.p.permission.account}; then stop the container (docker compose stop charter-allow), add the amount to this allowance's creditMicro in data/state.json if it landed, delete its pullInFlight and periodSpentSeen either way, then start it again (docs/ops.md, Allowances).`,
+        );
+      }
       return this.problem('pull', `allowance ${short(this.id)}: a pull of ${this.e.pullInFlight.micro} micro-USDC sent without an answer is not on chain yet; nothing more until it is, or until ${PULL_SETTLE_MS / 60_000} minutes pass`);
     }
     const stopping = this.a.state === 'stopping';
@@ -315,9 +321,14 @@ class One {
 
   /** Books what the chain shows, then settles the record of a pull sent last time whose answer never came. */
   private settlePull(st: Status): void {
-    this.book(st);
     const e = this.e;
     const f = e.pullInFlight;
+    // Past the permission's end, status reports a period spend of 0 landed or not (chain.ts), so a lost
+    // pull can neither be booked nor given up from it: keep the record, and `run` holds the end with it.
+    // Ending here would refund the credit without the pull and leave the hand edit the alert asks for
+    // nothing to act on, the allowance already ended.
+    if (f && st.isExpired) return;
+    this.book(st);
     if (!f) return;
 
     const micro = BigInt(f.micro);
