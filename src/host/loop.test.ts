@@ -419,6 +419,25 @@ test('reconcile re-creates a paid home whose container is gone and counts the re
   assert.equal(store.get('h')!.restarts, 1);
 });
 
+test('reconcile stamps startedAt when restarting a paid home whose startedAt was unset, so windowTick tends access', async () => {
+  const store = new LeaseStore();
+  store.put(homeLease({ id: 'h', startedAt: undefined }));
+  const homes = homeStore({ homeId: HOME_ID, paidOnce: true });
+  let tended = 0;
+  const { r } = fakeRunner({
+    alive: async () => false,
+    ensureHome: async (id) => ({ homeId: id, port: 22000, createdAt: 0, paidOnce: true }),
+    homeAccess: async () => (tended++, { onion: 'restarted.onion' }),
+  });
+  await reconcile({ store, runner: r, homes, now: () => T0 + 1000 });
+  assert.equal(store.get('h')!.restarts, 1);
+  assert.equal(store.get('h')!.startedAt, T0 + 1000);
+
+  await windowTick({ store, runner: r, homes, now: () => T0 + 2000 });
+  assert.equal(tended, 1);
+  assert.deepEqual(store.get('h')!.access, { onion: 'restarted.onion' });
+});
+
 test('reconcile closes a home it cannot re-create as host_restart, keeping a paid disk', async () => {
   const store = new LeaseStore();
   store.put(homeLease({ id: 'h' }));

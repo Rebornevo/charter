@@ -311,7 +311,7 @@ async function restartHome(deps: LoopDeps, l: Lease, now: number): Promise<void>
     deps.log?.(`home lease ${l.id}: restart failed: ${String(e)}`);
     return closeAndStop(deps, l, 'host_restart', now);
   }
-  deps.store.put(onHomeRestarted(l));
+  deps.store.put({ ...onHomeRestarted(l), startedAt: l.startedAt ?? now });
   const homeId = l.homeId;
   if (homeId && (await tryHome(deps, `publish ${homeId}`, () => deps.runner.publishHome(homeId)))) {
     (deps.published ??= new Set()).add(homeId);
